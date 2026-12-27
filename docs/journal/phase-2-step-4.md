@@ -41,4 +41,4 @@ npm test                 104 个测试一次性全部通过（0 失败，0 跳�
 
 ## 下一步
 
-Phase 2 第五步的 Harness 效率优化仍在 rill-agent 的工程路线中属于计划；个人记忆、后台任务和其他客户端也尚未实现。MCP 实现细节见 [本地 MCP 工具](../walkthrough/mcp-tools.md)，测试限制见 [如何验证当前实现](../engineering/testing.md)。
+Phase 2 第五步的 Harness 效率优化正在 [第五步日志](./phase-2-step-5.md) 中记录，当前只完成了显式启用的实验；个人记忆、后台任务和其他客户端也尚未实现。MCP 实现细节见 [本地 MCP 工具](../walkthrough/mcp-tools.md)，测试限制见 [如何验证当前实现](../engineering/testing.md)。

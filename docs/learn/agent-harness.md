@@ -6,7 +6,7 @@ title: 什么是 Agent Harness
 
 模型是根据输入预测输出的能力。Agent Harness 则是运行模型的程序：它决定如何组织请求、处理输出、执行工具、保存状态，以及什么时候继续或停止。
 
-一次模型调用不是完整 Agent。当模型请求调用工具时，Harness 必须校验参数、决定是否允许执行、把结果与调用 ID 配对后送回模型，并判断还要不要继续下一轮。下面这个循环是 Rill 第 1–5 步实现并在第 6 步通过真实模型验收的有界版本；Phase 2 的交互终端、共享工作区授权、项目指令与 Skills、本地 MCP 工具继续使用同一个循环：
+一次模型调用不是完整 Agent。当模型请求调用工具时，Harness 必须校验参数、决定是否允许执行、把结果与调用 ID 配对后送回模型，并判断还要不要继续下一轮。下面这个循环是 Rill 第 1–5 步实现并在第 6 步通过真实模型验收的有界版本；Phase 2 的交互终端、共享工作区授权、项目指令与 Skills、本地 MCP 工具继续使用同一个循环；第五步进行中的实验性 `history` 工具也只是该循环里的可选工具：
 
 ```mermaid
 flowchart TD
@@ -30,11 +30,11 @@ flowchart TD
 - Rill 使用 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop` 负责流式消息与工具调度，但整批参数校验、工具启用范围、次数上限和失败判定仍由 Rill 的 `runTurn` 决定；`runTurn` 把文本、工具状态、用量和压缩进度作为统一事件交给两个客户端。共享入口 `executeTurn()` 还负责加载项目资源、连接本轮 MCP 并发出 `mcp`、`start`、`finish`、`rejected` 事件。
 - 文件与 Bash 工具来自 `@earendil-works/pi-coding-agent` 的工具工厂；Rill 通过 operations 注入目录描述符检查、原子写入、精确匹配和 Bubblewrap 沙箱。项目指令和 Skill 文件由 `resources.ts` 使用固定根描述符和逐段 `O_NOFOLLOW` 读取，拒绝链接、硬链接和非普通文件。MCP 协议和进程生命周期来自 `@earendil-works/pi-mcp`，Rill 只暴露显式 `allowedTools` 并限制发现、Schema、参数、输出和超时。交互终端使用 `@earendil-works/pi-tui` 的公开组件渲染，不启动 Pi CLI。
 - 模型请求前会检查所选模型的上下文预算；保存的会话超限时，Rill 可以用 Pi 的摘要能力压缩更早的回合，保持当前回合完整，并在压缩结果仍放不下或摘要失败时停止。当前项目指令、Skill 目录、选中 Skill 正文和 MCP 工具声明都计入预算；旧 Skill 正文不进入摘要请求。交互终端的状态栏使用同一个预算和估算函数显示剩余比例。
-- 模型请求和工具执行都有次数上限；没有进度却重复调用会被拒绝。压缩摘要调用也计入本回合的模型请求次数和 token 用量；存在工作区、Skill 或 MCP 工具时上限为 8 次，否则为 4 次。
+- 模型请求和工具执行都有次数上限；没有进度却重复调用会被拒绝。压缩摘要调用也计入本回合的模型请求次数和 token 用量；存在工作区工具，或 `skill`/MCP 等非 `history` harness 工具时上限为 8 次；只有 `echo` 和实验性 `history` 时仍为 4 次。
 - 工具失败或参数不合法时，回合最终不算成功，即使模型回复声称成功。MCP 调用在超时、断线、取消或协议错误后可能已经产生副作用，Rill 返回 `Outcome unknown`、结束回合并且不自动重试；恢复会话也不会重放旧调用。
 - 历史记录中出现过的工具调用不代表当前授权；模型可以请求本轮没有启用的工具，Rill 会按当前工具表拒绝并返回配对的拒绝结果。模型可能在拒绝前把错误说法流式写到 stdout，最终应以退出码、stderr JSON、工具行和实际文件为准。
 - 正常结束的回合之后，交互终端可以再用同一个模型发一次受限的“建议下一条消息”请求：只读近期用户和助手文本，不带工具、系统提示、项目指令或 Skill 正文，结果只填入编辑器，不自动发送也不保存。它不属于回合循环，失败或超时会静默忽略。
-- Phase 1 的 [Harness 验收](../engineering/harness-acceptance.md)已经完成，覆盖模型切换、跨重启编码任务、上下文压缩和失败恢复；Phase 2 的交互终端与建议、项目指令与 Skills、本地 MCP 工具也已完成，见 [第三步日志](../journal/phase-2-step-3.md) 和 [第四步日志](../journal/phase-2-step-4.md)。效率优化、个人记忆、后台任务和其他客户端还没有完成。
+- Phase 1 的 [Harness 验收](../engineering/harness-acceptance.md)已经完成，覆盖模型切换、跨重启编码任务、上下文压缩和失败恢复；Phase 2 的交互终端与建议、项目指令与 Skills、本地 MCP 工具也已完成，见 [第三步日志](../journal/phase-2-step-3.md) 和 [第四步日志](../journal/phase-2-step-4.md)。第五步的 Harness 效率仍在进行，当前包含需 `RILL_HISTORY=1` 且已有摘要才启用的实验性 `history` 工具和发布任务比较，见 [第五步日志](../journal/phase-2-step-5.md)；个人记忆、后台任务和其他客户端还没有完成。
 
 ## 常见概念
 

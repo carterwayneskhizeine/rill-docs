@@ -30,6 +30,7 @@ const sidebars: SidebarsConfig = {
       'journal/phase-2-step-2',
       'journal/phase-2-step-3',
       'journal/phase-2-step-4',
+      'journal/phase-2-step-5',
     ]},
     {type: 'category', label: 'API 参考', items: [
       'api/model-adapter',

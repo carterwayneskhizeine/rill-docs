@@ -29,17 +29,17 @@ description: 从真实代码学习 Agentic AI Systems
 | [工程实践](./engineering/testing.md) | 取消、错误处理、脚本化测试与测试边界 |
 | [Harness 验收](./engineering/harness-acceptance.md) | Phase 1 的真实模型验收、脚本化回归与验证边界 |
 | [参考项目](./references/index.md) | Pi、Letta Code、OpenClaw、Hermes、MiniMax Code 等，以及 Rill 实际借鉴的部分 |
-| [开发日志](./journal/phase-2-step-4.md) | Phase 1 第 1–6 步和 Phase 2 第 1–4 步的实现、验收记录和经验 |
+| [开发日志](./journal/phase-2-step-5.md) | Phase 1 第 1–6 步、Phase 2 第 1–4 步和第五步进行中的实现、验收记录和经验 |
 | [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数与终端输出格式 |
 
 :::info 当前进度
 Phase 1 的六个步骤已经完成：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）、显式授权的工作区工具（`read`、`write`、`edit`、`bash`）、可保存和恢复的会话（`--new-session`、`--session`、`--list-sessions`）、按模型窗口计算的上下文预算与压缩（`RILL_CONTEXT_WINDOW`、摘要早期回合并保存压缩检查点），并通过真实模型、跨重启编码任务和失败恢复的 [Harness 验收](./engineering/harness-acceptance.md)。
 
-Phase 2 的第 1–4 步已经完成：[`rill chat`](./walkthrough/interactive-chat.md) 提供 Linux 终端或 tmux 中的持续对话，自动按工作区保存会话，共享同一个回合入口；它支持启动时授予 `--allow-write` 和精确的 `--allow-bash` 命令、实时状态栏（工作区、git 分支、权限、模型、上下文预算、工具和上一回合指标）、可选的[建议下一条消息](./walkthrough/suggestions.md)、可选的[项目指令与 Skills](./walkthrough/project-instructions-and-skills.md)（`--trust-project`、`RILL_SKILLS_DIRS`、`skill` 工具、`/skills`、`/skill`）以及[本地 MCP 工具](./walkthrough/mcp-tools.md)（`--mcp-config`、精确 `allowedTools`、`/mcp`）。会话恢复不会恢复授权、项目信任或选中 Skill；Harness 效率优化、个人记忆、后台任务和其他客户端仍是后续计划。
+Phase 2 的第 1–4 步已经完成：[`rill chat`](./walkthrough/interactive-chat.md) 提供 Linux 终端或 tmux 中的持续对话，自动按工作区保存会话，共享同一个回合入口；它支持启动时授予 `--allow-write` 和精确的 `--allow-bash` 命令、实时状态栏（工作区、git 分支、权限、模型、上下文预算、工具和上一回合指标）、可选的[建议下一条消息](./walkthrough/suggestions.md)、可选的[项目指令与 Skills](./walkthrough/project-instructions-and-skills.md)（`--trust-project`、`RILL_SKILLS_DIRS`、`skill` 工具、`/skills`、`/skill`）以及[本地 MCP 工具](./walkthrough/mcp-tools.md)（`--mcp-config`、精确 `allowedTools`、`/mcp`）。第五步 Harness 效率仍在进行：会话已有摘要且进程设置 `RILL_HISTORY=1` 时，模型可使用只搜索过去用户文本的实验性 `history` 工具；默认关闭，能否推广仍取决于[发布任务验收](./engineering/testing.md)和 [事故 005](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/postmortem/005-context-recovery.md) 中的歧义请求问题。会话恢复不会恢复授权、项目信任或选中 Skill；个人记忆、后台任务和其他客户端仍是后续计划。
 
 模型访问、Agent Loop、工具、token 估算、摘要生成、会话存储和 MCP 协议使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema` 和 `@earendil-works/pi-tui` 的 npm 公开接口；Rill 自己保留系统提示词、整批检查、权限边界、MCP 配置与信任、回合上限、失败判定、预算与压缩策略，以及会话目录、跨进程锁、完整性检查、切点选择、历史组装和资源加载策略。跨进程锁使用 `proper-lockfile`。
 
 `rill model` 默认调用仍然既不读取历史，也不保存会话；只有传入 `--new-session` 或 `--session ID` 才会保存会话并在后续回合恢复历史或执行压缩。`rill chat` 会自动保存会话，但它和 `rill model` 一样不会从会话恢复之前的系统指令、项目指令、选中 Skill 或工具授权；这些都在每个回合按当前文件和当前参数重新加载。
 :::
 
-手册对应的源码版本：[`d26e8d8`](https://github.com/carterwayneskhizeine/rill-agent/tree/d26e8d8625b986fa57247e63ef4103936109af19)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 104 个测试全部通过（0 失败，0 跳过，含 tmux 伪终端、Bubblewrap 沙箱和 MCP 真实 stdio 进程测试），`bash scripts/check` 的 345 个链接检查通过。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。
+手册对应的源码版本：[`f5e3ab5`](https://github.com/carterwayneskhizeine/rill-agent/tree/f5e3ab5036c0e21c52913f71e062b66af0c99697)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 107 个测试全部通过（0 失败，0 跳过，含 tmux 伪终端、Bubblewrap 沙箱和 MCP 真实 stdio 进程测试），`bash scripts/check` 的 352 个链接检查通过。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。

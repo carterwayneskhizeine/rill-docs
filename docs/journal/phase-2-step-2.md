@@ -36,4 +36,4 @@ title: Phase 2 · 第二步：授权工作区与终端完善
 
 ## 下一步
 
-Phase 2 后续的项目指令与 Skills、MCP 工具已经完成，见 [第三步：项目指令与 Skills](./phase-2-step-3.md) 和 [第四步：本地 MCP 工具](./phase-2-step-4.md)；Harness 效率优化在 rill-agent 的工程路线中仍为计划。本步骤的交互与建议实现细节见 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md) 和 [建议下一条消息如何生成](../walkthrough/suggestions.md)，测试方法见 [如何验证当前实现](../engineering/testing.md)。
+Phase 2 后续的项目指令与 Skills、MCP 工具已经完成，见 [第三步：项目指令与 Skills](./phase-2-step-3.md) 和 [第四步：本地 MCP 工具](./phase-2-step-4.md)；第五步的 Harness 效率仍在进行，目前只有默认关闭的实验性检索和发布任务比较，见 [第五步：Harness 效率（进行中）](./phase-2-step-5.md)。本步骤的交互与建议实现细节见 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md) 和 [建议下一条消息如何生成](../walkthrough/suggestions.md)，测试方法见 [如何验证当前实现](../engineering/testing.md)。

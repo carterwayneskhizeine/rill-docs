@@ -2,31 +2,31 @@
 title: 一次模型请求如何完成
 ---
 
-源码基线：[`d26e8d8`](https://github.com/carterwayneskhizeine/rill-agent/tree/d26e8d8625b986fa57247e63ef4103936109af19)。
+源码基线：[`f5e3ab5`](https://github.com/carterwayneskhizeine/rill-agent/tree/f5e3ab5036c0e21c52913f71e062b66af0c99697)。
 
 从命令 `./rill model 'Hello'` 开始，不需要运行真实模型就能读完整条路径。即使模型只回复文本，当前代码也会经过工具循环框架，只是没有工具调用时一次模型请求就会结束。会话是可选路径：默认不读写任何会话文件；带 `--new-session` 或 `--session ID` 时才经过 [会话保存与恢复](./saved-sessions.md) 的代码，并在请求前检查上下文预算，超限时按 [上下文预算与压缩](./context-compaction.md) 处理。可选的项目指令、Skills 和本地 MCP 工具分别在 [项目指令与 Skills](./project-instructions-and-skills.md) 和 [本地 MCP 工具](./mcp-tools.md) 中详述；另一个客户端 `rill chat` 使用同一个回合入口，见 [交互式终端 `rill chat`](./interactive-chat.md)。
 
 ## 1. 启动器与参数校验
 
-[rill](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/rill#L1-L15) 识别第一个参数为 `model` 或 `chat` 的子命令：`model` 分支用 `exec node` 执行 `packages/cli/src/terminal.ts`（后续进程直接由 Node 运行 TypeScript），`chat` 分支执行 `chat.ts` 并清理论相关调试变量，其他参数打印用法并以 2 退出。
+[rill](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/rill#L1-L15) 识别第一个参数为 `model` 或 `chat` 的子命令：`model` 分支用 `exec node` 执行 `packages/cli/src/terminal.ts`（后续进程直接由 Node 运行 TypeScript），`chat` 分支执行 `chat.ts` 并清理论相关调试变量，其他参数打印用法并以 2 退出。
 
-[`main()`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/terminal.ts#L25-L121) 依次做这些检查：
+[`main()`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/cli/src/terminal.ts#L25-L121) 依次做这些检查：
 
 1. 用 `parseArgs` 解析 `--model`、`--list`、`--help`、`--new-session`、`--session`、`--list-sessions`、`--workspace`、`--allow-write`、可重复的 `--allow-bash`、`--mcp-config`、`--trust-project` 和 `--skill`。`--new-session` 与 `--session` 不能同时使用；`--list` 或 `--list-sessions` 不能和位置参数或其他选项混用。
 2. 如果传入 `--list-sessions`，动态导入 `session.ts` 的 `listSessions()`，把会话清单打印到 stdout 后返回；这一步发生在创建 `piAdapter()` 之前，因此不需要 API 密钥。
 3. 创建 `piAdapter()`，取得模型目录；`--list` 直接把目录打印到 stdout。
 4. 校验权限和资源组合：没有 `--workspace` 却给了 `--allow-write`、`--allow-bash` 或 `--trust-project`、空工作区路径、空命令或空 Skill 名都会在联系模型之前返回 2。
 5. 从第一个位置参数或 stdin 读取提示词；不能为空，也不允许多个位置参数。
-6. 调用 `readMcpConfig()` 校验 `--mcp-config`（绝对路径、单个本地 stdio 服务器等，见 [本地 MCP 工具](./mcp-tools.md)），并调用 [`contextWindowLimit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/execute.ts#L62-L69) 校验环境变量 `RILL_CONTEXT_WINDOW`：如果设置，必须是正的安全整数；不合法时输出对应错误并返回 2。
-7. 有 `--workspace` 时调用 [`prepareWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/execute.ts#L75-L84)：它打开工作区根目录并在成功时动态导入 `packages/tools/src/index.ts` 组装本轮工具；失败则返回 2。
+6. 调用 `readMcpConfig()` 校验 `--mcp-config`（绝对路径、单个本地 stdio 服务器等，见 [本地 MCP 工具](./mcp-tools.md)），并调用 [`contextWindowLimit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/execute.ts#L62-L69) 校验环境变量 `RILL_CONTEXT_WINDOW`：如果设置，必须是正的安全整数；不合法时输出对应错误并返回 2。
+7. 有 `--workspace` 时调用 [`prepareWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/execute.ts#L75-L84)：它打开工作区根目录并在成功时动态导入 `packages/tools/src/index.ts` 组装本轮工具；失败则返回 2。
 8. 创建本回合的 `AbortController` 并把 `SIGINT` 连接到 `controller.abort()`；配置了 MCP 时还把 `SIGTERM` 连接到同一个信号，以便终止子进程。
-9. 调用共享入口 [`executeTurn()`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/execute.ts#L165-L170)，传入 `{ model, prompt, signal, windowLimit, workspace: access, mcp, trustProject, selectedSkill, session }`。
+9. 调用共享入口 [`executeTurn()`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/execute.ts#L165-L170)，传入 `{ model, prompt, signal, windowLimit, workspace: access, mcp, trustProject, selectedSkill, session }`。
 10. 消费共享事件：`text` 写到 stdout；`mcp` 更新状态但不打印；`rejected` 把 `event.error` 写到 stderr 并把 `event.exitCode` 作为退出码；`finish` 把 `event.report` 序列化成一行 JSON 写到 stderr，并按 `reason` 决定退出码（`stop` 为 0，`aborted` 为 130，其余为 1）。
 11. `finally` 中移除信号监听并关闭工作区根目录描述符。
 
 ## 2. 共享回合入口：`executeTurn()`
 
-[packages/agent/src/execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/execute.ts#L86-L170) 把一次回合的公共流程放在两个客户端之外：
+[packages/agent/src/execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/execute.ts#L86-L170) 把一次回合的公共流程放在两个客户端之外：
 
 ```mermaid
 sequenceDiagram
@@ -65,7 +65,7 @@ sequenceDiagram
         end
     end
     E->>C: start { model, session }
-    E->>T: runTurn(adapter, request, emit, workspaceTools, [...skillTools, ...mcpTools])
+    E->>T: runTurn(adapter, request, emit, workspaceTools, [...skillTools, ...historyTools, ...mcpTools])
     T-->>E: 结果 + 事件
     E->>X: close()
     E->>S: finish(turn, reason, compaction, usage, metrics)
@@ -81,14 +81,14 @@ sequenceDiagram
 - 模型按 `selectModel()` 的顺序选择：`request.model`（`--model` 或聊天中的临时选择）→ 会话保存的模型 → `RILL_MODEL` → `deepseek/deepseek-flash`。
 - 选定模型后，`loadTurnResources()` 读取当前项目指令并发现 Skills；如果请求指定了 `selectedSkill`，它必须存在于本次发现结果中，否则返回退出码 2。随后 `buildTurnSystemPrompt()` 把基础系统提示词、项目指令、Skill 目录和选中的 Skill 正文组合成当前 `systemPrompt`；这些内容不保存在会话中。
 - 请求带 `mcp` 配置时，在发出 `start` 之前调用 `connectMcp()`；连接过程通过 `mcp` 事件上报状态和当前工具声明，失败返回退出码 1，配置本身在 CLI 入口校验失败时返回 2。MCP 子进程在本回合结束时关闭。
-- `runTurn()` 收到的 `sessionId` 在保存会话时是会话 ID，否则是本回合 UUID；除工作区工具外还接收 `skill` 和 MCP 组成的 `harnessTools`。
+- `runTurn()` 收到的 `sessionId` 在保存会话时是会话 ID，否则是本回合 UUID；除工作区工具外还接收 `skill`、符合条件的实验性 `history`（`session.historyTools`，要求已有摘要且 `RILL_HISTORY=1`）和 MCP 组成的 `harnessTools`。
 - `session.finish()` 在回合结束后保存停止原因、压缩报告、总用量和 `{ elapsedMs, modelCalls, toolCalls }`，并返回刷新后的 `session` 视图。报告中的 `sessionId` 只在本回合实际调用过模型（`result.modelCalls` 非零）时出现；`TurnReport` 还包含 `resources` 摘要，配置了 MCP 时包含最后一次 `mcp` 状态。
 - `finally` 兜底关闭 MCP 子进程和会话锁，保证会话锁在 `finish` 事件返回给客户端之前释放。
 - 如果 `execute()` 抛出未预期异常，`executeTurn()` 捕获并发出 `rejected`，错误文本固定为 `Turn interrupted. Check the session and workspace before retrying.`，退出码为 1，不把内部异常细节暴露给客户端。
 
 ## 3. 供应商适配与密钥绑定
 
-[`piAdapter()`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/ai/src/pi-model.ts#L11-L41) 把 Rill 的 [`ModelAdapter`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/ai/src/model.ts#L51-L55) 建在 `@earendil-works/pi-ai` 上：
+[`piAdapter()`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/ai/src/pi-model.ts#L11-L41) 把 Rill 的 [`ModelAdapter`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/ai/src/model.ts#L51-L55) 建在 `@earendil-works/pi-ai` 上：
 
 - `list()` 返回排序后的 `provider/id` 列表。
 - `capabilities(model)` 用 `getSupportedThinkingLevels()` 返回窗口、最大输出、是否支持推理和可用思考档位；查找不到模型时返回 `undefined`，状态栏据此显示 `unknown`。
@@ -98,11 +98,11 @@ sequenceDiagram
 
 这里有两个值得注意的取舍：密钥在回合开始时绑定，整个回合不能换成另一个供应商；`maxRetries: 0` 关闭 Pi AI 的自动重试，目前的重试策略由上层保留为空，避免重复发起可能产生费用的请求。适配器不负责拼装系统提示词、历史消息或压缩逻辑：它接收的 `TranscriptContext` 由调用方（这里是 Pi agent-core 的循环和 `context.ts`）提供，并把其中的系统消息、历史消息、工具声明和输出选项完整传给供应商。
 
-[`tests/model.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/model.test.ts#L11-L41) 用脚本化 `fetch` 验证了这条边界：`open()` 时绑定的密钥即使在打开后环境变量被改写也不变；调用方传入的 `systemPrompt`、两条历史和工具声明都会进入实际发往供应商的请求体。
+[`tests/model.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/tests/model.test.ts#L11-L41) 用脚本化 `fetch` 验证了这条边界：`open()` 时绑定的密钥即使在打开后环境变量被改写也不变；调用方传入的 `systemPrompt`、两条历史和工具声明都会进入实际发往供应商的请求体。
 
 ## 4. 回合、事件与 Agent Loop
 
-[`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/turn.ts#L71-L259) 先定义本轮工具列表：`echo` 始终存在，`workspaceTools` 和 `harnessTools` 依次追加在后面。它调用 `adapter.open(request)`；出错就直接返回错误结果。然后创建带计数和取消检查的 `stream` 包装，并调用 [`createContext()`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/turn.ts#L149-L183)：
+[`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/turn.ts#L71-L262) 先定义本轮工具列表：`echo` 始终存在，`workspaceTools` 和 `harnessTools` 依次追加在后面。它调用 `adapter.open(request)`；出错就直接返回错误结果。然后创建带计数和取消检查的 `stream` 包装，并调用 [`createContext()`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/turn.ts#L149-L184)：
 
 - 每次流请求前检查取消信号并增加 `counts.modelCalls`，然后调用 `connection.stream(transcript, options)`；
 - 传给 `createContext` 的连接使用同一 `selected` 模型和这层 `stream`；
@@ -110,7 +110,7 @@ sequenceDiagram
 - `createContext` 的压缩状态回调发出 `compaction` 事件（`running`、`complete`、`error` 和当前报告）；
 - `runTurn` 把 `budget.report` 和 `budget.compaction` 放进最终结果。
 
-接着调用 `@earendil-works/pi-agent-core` 的公开 [`runAgentLoop`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/turn.ts#L168-L246)，传入：
+接着调用 `@earendil-works/pi-agent-core` 的公开 [`runAgentLoop`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/turn.ts#L169-L248)，传入：
 
 - 初始消息：`[{ role: "system", content: systemPrompt }, { role: "user", content: prompt }]`；
 - 上下文：`{ messages: [], tools: executingTools }`；`executingTools` 是给每个工具包装了一层 `execute` 的版本，在真正执行前发出 `tool` 的 `running` 事件，并给 MCP 工具附上 `detail`；
@@ -118,11 +118,11 @@ sequenceDiagram
 - 事件回调：记录 `tool_execution_start` 和 `tool_execution_end` 并发出 `tool` 状态事件（含 `detail`、`denied`）；在 `message_end` 时保存用户消息、脱敏后的工具结果和正常完成的助手回复，累计用量并发出 `usage` 和 `reply_end`；转发 `message_update` 中的文本增量；在助手消息结束时检查取消并调用 `checkBatch`；
 - 流函数：设置错误结果后调用 `stream(transcript, { maxTokens: budget.report.outputLimit })`。
 
-`convertToLlm` 做四件事。第一，只保留 `system`、`user`、`assistant`、`toolResult` 四类当前消息，过滤 `pi-coding-agent` 可能声明的 CLI 专用消息，确保它们永远不会发给供应商。第二，如果当前某个 `toolResult` 的 `toolCallId` 在 Rill 的 `refusals` 里记录了拒绝原因，就把内容替换成 Rill 的固定说明，避免 Pi 在 Schema 校验失败时回显模型原始参数；同一个 `toolResult()` 辅助函数也用于保存到会话，因此文件里不会留下原始敏感参数。拒绝记录来自事件回调：当 `tool_execution_end` 的 `isError` 为真且没有 `durationMs`（工具未执行）时，`runTurn` 将其归为 `blocked` 并记录对应原因。第三，调用 `budget.prepare(current, maxCalls - counts.modelCalls)`，把恢复历史或上一份摘要插在本次系统消息之后、本轮消息之前，并检查输入预算；历史中的工具调用 ID 不会参与本回合的拒绝和预算检查，之前回合成功的 `skill` 工具结果也已经在会话投影中替换为省略提示。第四，`prepare` 需要压缩时，通过同一个 `stream` 发起不带工具的摘要请求，检查摘要和压缩后的预算，再返回精简后的消息；完整步骤见 [上下文预算与压缩](./context-compaction.md)。
+`convertToLlm` 做四件事。第一，只保留 `system`、`user`、`assistant`、`toolResult` 四类当前消息，过滤 `pi-coding-agent` 可能声明的 CLI 专用消息，确保它们永远不会发给供应商。第二，如果当前某个 `toolResult` 的 `toolCallId` 在 Rill 的 `refusals` 里记录了拒绝原因，就把内容替换成 Rill 的固定说明，避免 Pi 在 Schema 校验失败时回显模型原始参数；同一个 `toolResult()` 辅助函数也用于保存到会话，因此文件里不会留下原始敏感参数。拒绝记录来自事件回调：当 `tool_execution_end` 的 `isError` 为真且没有 `durationMs`（工具未执行）时，`runTurn` 将其归为 `blocked` 并记录对应原因。第三，调用 `budget.prepare(current, maxCalls - counts.modelCalls)`，把恢复历史或上一份摘要插在本次系统消息之后、本轮消息之前，并检查输入预算；历史中的工具调用 ID 不会参与本回合的拒绝和预算检查，之前回合的 `history` 工具结果和成功的 `skill` 工具结果也已经在会话投影中替换为省略提示。第四，`prepare` 需要压缩时，通过同一个 `stream` 发起不带工具的摘要请求；摘要输入会给字符串用户消息加 `[entry <id>]`，并把成功且超过 2,000 UTF-16 单元的单个 `read` 文本缩成带条目 ID 的首尾片段，普通请求和原记录保持完整。检查摘要和压缩后的预算后返回精简消息；完整步骤见 [上下文预算与压缩](./context-compaction.md)。
 
 事件回调在 `message_end` 时保存用户消息和工具结果，在助手消息 `stopReason` 为 `stop` 或 `toolUse` 时去掉 `diagnostics`、`errorMessage` 后保存回复。保存函数 `save()` 优先调用 `request.session?.append`，没有会话时使用 `request.onMessage`；它捕获追加失败并抛出固定的 `Could not save the session.`，`runTurn` 的 `catch` 不会把这条错误改写成通用模型错误，而是继续抛出，交给 `executeTurn()` 发出 `rejected` 事件。
 
-`beforeToolCall` 只在 `blocked` 有值时返回 `{ block: true, reason: blocked }`。`finishTurn` 在取消信号触发或 MCP 返回 `unknownOutcome` 时返回 `{ action: "end" }`，让 Pi 先把当前批次中剩余调用的配对结果补齐，再停止下一次模型请求。
+`beforeToolCall` 只在 `blocked` 有值时返回 `{ block: true, reason: blocked }`。`finishTurn` 在取消信号触发、MCP 返回 `unknownOutcome` 或 `history` 调用执行失败时返回 `{ action: "end" }`，让 Pi 先把当前批次中剩余调用的配对结果补齐，再停止下一次模型请求；`history` 失败最终以 `History lookup failed.` 结束。
 
 没有工具调用时，Agent Loop 在一次模型请求后结束；有工具调用时，它执行工具并把 `toolResult` 追加到上下文，再把更新后的上下文传给流函数。当前 Rill 不允许并行工具，因此一批中的调用顺序执行。
 
@@ -145,7 +145,7 @@ sequenceDiagram
     T->>T: 解析参数、校验 MCP 配置和 RILL_CONTEXT_WINDOW、准备 workspace
     T->>E: executeTurn(adapter, request{session, workspace, mcp, trustProject, selectedSkill}, emit)
     E->>S: openSession(id, {cwd, workspace})
-    S-->>E: session（锁、投影历史、savedModel、append、planCompaction）
+    S-->>E: session（锁、投影历史、savedModel、append、planCompaction、historyTools）
     E->>E: selectModel()、loadTurnResources()、加载选中 Skill
     opt 配置了 MCP
         E->>E: connectMcp()，发出 mcp 事件并更新工具声明
@@ -191,25 +191,25 @@ sequenceDiagram
 
 - `0`：`reason === "stop"` 且没有失败或被阻止的工具；
 - `130`：`reason === "aborted"`（Ctrl+C 取消，也包括取消摘要）；
-- `1`：其他原因，例如供应商错误、工具失败、无效请求、上下文超限、MCP 连接失败或 `Outcome unknown`、会话保存失败；
+- `1`：其他原因，例如供应商错误、工具失败、无效请求、上下文超限、MCP 连接失败或 `Outcome unknown`、`history` 执行失败、会话保存失败；
 - `2`：参数无效、模型不存在、工作区或会话无法打开、`RILL_CONTEXT_WINDOW` 非法、MCP 配置非法、选中的 Skill 不存在或无法加载等，在模型请求前后由 `terminal.ts` 或 `executeTurn()` 的 `rejected` 事件直接返回。
 
 真实模型验收还覆盖了同一保存会话在 `deepseek/deepseek-flash` 与 `opencode-go/deepseek-v4.1-flash` 之间的切换、回复首字节后取消以及重启恢复，见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。
 
 `runTurn` 的 `catch` 不会把供应商异常原样输出，因为异常可能带请求正文和凭据；它根据取消信号返回 `aborted` 或通用错误说明。`ContextError` 是例外：预算和摘要错误的消息会放进结果的 `error`，方便调用者区分上下文限制。保存失败也是例外：它保留固定的 `Could not save the session.` 并向上抛出，`executeTurn()` 捕获后向客户端发出固定提示和退出码 1。
 
-系统提示词贯穿整个工具回合：[`tests/model.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/model.test.ts#L126-L134) 的 `echo` 回合两次请求都要求系统消息位于请求开头，内容与 `RILL_SYSTEM_PROMPT` 一致，同时检查了两轮用量累计、`modelCalls: 2` 和 `toolCalls: 1`。这次测试没有启用工作区资源或 MCP；有项目指令、Skills 或选中 Skill 时，系统消息会由 `buildTurnSystemPrompt()` 组合，相关请求验证在 `tests/resources-cli.test.ts` 和 `tests/chat-resources.test.ts` 中。
+系统提示词贯穿整个工具回合：[`tests/model.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/tests/model.test.ts#L126-L134) 的 `echo` 回合两次请求都要求系统消息位于请求开头，内容与 `RILL_SYSTEM_PROMPT` 一致，同时检查了两轮用量累计、`modelCalls: 2` 和 `toolCalls: 1`。这次测试没有启用工作区资源或 MCP；有项目指令、Skills 或选中 Skill 时，系统消息会由 `buildTurnSystemPrompt()` 组合，相关请求验证在 `tests/resources-cli.test.ts` 和 `tests/chat-resources.test.ts` 中。
 
 ## 6. 自己阅读与思考
 
-- [terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/terminal.ts#L25-L121)：对照参数校验、MCP 配置、`RILL_CONTEXT_WINDOW`、工作区准备、共享事件消费和退出码。
-- [execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/execute.ts#L86-L170)：看两个客户端共享的会话打开、模型选择、资源加载、MCP 连接、提供方检查、回合保存和错误包装。
-- [pi-model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/ai/src/pi-model.ts#L11-L41)：看 `open()` 如何把模型和密钥绑定到 `stream`，`capabilities()` 如何提供状态栏元数据。
-- [model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/ai/src/model.ts#L3-L55)：比较 `ModelRequest`、`ModelConnection`、`ModelCapabilities` 和 `ModelResult` 的字段，并注意 `TranscriptContext` 直接来自 `@earendil-works/pi-ai`。
-- [context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/context.ts#L23-L147)：看输入预算、消息估算、摘要调用和压缩保存条件如何决定每次请求的消息。
-- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/turn.ts#L149-L246)：看初始消息、`runAgentLoop` 配置、事件输出、预算调用和错误如何被包装成结果。
-- [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/session.ts#L147-L241)：看会话打开、投影历史、视图和压缩计划如何接到 `executeTurn()` 的 `session`。
-- [resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/resources.ts#L508-L654) 与 [mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/mcp.ts#L107-L218)：看资源加载、系统提示词组装、MCP 连接和工具适配如何接入 `execute()`。
-- [model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/model.test.ts#L11-L41)：脚本化 `fetch` 如何验证绑定密钥、系统提示词、历史消息和工具声明。
+- [terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/cli/src/terminal.ts#L25-L121)：对照参数校验、MCP 配置、`RILL_CONTEXT_WINDOW`、工作区准备、共享事件消费和退出码。
+- [execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/execute.ts#L86-L170)：看两个客户端共享的会话打开、模型选择、资源加载、MCP 连接、提供方检查、回合保存和错误包装。
+- [pi-model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/ai/src/pi-model.ts#L11-L41)：看 `open()` 如何把模型和密钥绑定到 `stream`，`capabilities()` 如何提供状态栏元数据。
+- [model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/ai/src/model.ts#L3-L55)：比较 `ModelRequest`、`ModelConnection`、`ModelCapabilities` 和 `ModelResult` 的字段，并注意 `TranscriptContext` 直接来自 `@earendil-works/pi-ai`。
+- [context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/context.ts#L23-L149)：看输入预算、消息估算、摘要调用和压缩保存条件如何决定每次请求的消息。
+- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/turn.ts#L149-L248)：看初始消息、`runAgentLoop` 配置、事件输出、预算调用和错误如何被包装成结果。
+- [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/session.ts#L165-L260)：看会话打开、投影历史、视图、压缩计划和 `historyTools` 如何接到 `executeTurn()` 的 `session`。
+- [resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/resources.ts#L508-L654) 与 [mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/packages/agent/src/mcp.ts#L107-L218)：看资源加载、系统提示词组装、MCP 连接和工具适配如何接入 `execute()`。
+- [model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/f5e3ab5036c0e21c52913f71e062b66af0c99697/tests/model.test.ts#L11-L41)：脚本化 `fetch` 如何验证绑定密钥、系统提示词、历史消息和工具声明。
 
-思考：如果模型返回工具调用，这次请求会在哪一行从“文本路径”转入工具执行？如果模型返回工具调用时又命中输出长度限制，Rill 会怎样处理，还会继续下一轮请求吗？答案在 [工具循环导读](./tool-loop.md) 的 `checkBatch` 和 `stopReason` 规则里。会话的历史怎样插在系统消息与本轮用户消息之间，以及超限时摘要和压缩检查点怎样产生，见 [会话保存与恢复导读](./saved-sessions.md) 和 [上下文预算与压缩](./context-compaction.md)。项目指令、Skills 和 MCP 如何在 `start` 前进入请求，见 [项目指令与 Skills](./project-instructions-and-skills.md) 与 [本地 MCP 工具](./mcp-tools.md)。两个客户端为什么共享 `executeTurn()`，以及交互式终端如何消费这些事件，见 [交互式终端 `rill chat`](./interactive-chat.md)。
+思考：如果模型返回工具调用，这次请求会在哪一行从“文本路径”转入工具执行？如果模型返回工具调用时又命中输出长度限制，Rill 会怎样处理，还会继续下一轮请求吗？答案在 [工具循环导读](./tool-loop.md) 的 `checkBatch` 和 `stopReason` 规则里。会话的历史怎样插在系统消息与本轮用户消息之间，以及超限时摘要和压缩检查点怎样产生，见 [会话保存与恢复导读](./saved-sessions.md) 和 [上下文预算与压缩](./context-compaction.md)；实验性 `history` 只在会话已有摘要且 `RILL_HISTORY=1` 时进入工具表，失败会结束当前回合。项目指令、Skills 和 MCP 如何在 `start` 前进入请求，见 [项目指令与 Skills](./project-instructions-and-skills.md) 与 [本地 MCP 工具](./mcp-tools.md)。两个客户端为什么共享 `executeTurn()`，以及交互式终端如何消费这些事件，见 [交互式终端 `rill chat`](./interactive-chat.md)。

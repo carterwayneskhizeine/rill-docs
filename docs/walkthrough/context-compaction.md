@@ -1,0 +1,203 @@
+---
+title: 上下文预算与压缩
+---
+
+源码基线：[`50b6561`](https://github.com/carterwayneskhizeine/rill-agent/tree/50b65610b80a03e8586939943010827c4db3356b)。
+
+默认调用只有当前回合，不需要考虑历史长度；一旦使用 `--new-session` 或 `--session ID`，同一会话的历史会随着回合增加。本页从 `terminal.ts` 的参数入口读到 `context.ts` 的预算计算和 `session.ts` 的会话投影，再看 Rill 如何用 Pi 生成摘要、保存检查点，以及哪些超限情况会拒绝继续。完整的会话目录、锁和恢复规则见 [会话保存与恢复](./saved-sessions.md)。
+
+## 1. 为什么在发请求前检查预算
+
+长会话恢复时，如果把全部历史原样发给供应商，可能超过模型的上下文窗口，直到请求失败才发现。Rill 在每次准备模型请求时（包括工具批次执行后的下一次请求）先估算当前上下文，再决定直接发送、压缩更早的历史，或者停止回合。
+
+入口在 [`terminal.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/cli/src/terminal.ts#L75-L79)：环境变量 `RILL_CONTEXT_WINDOW` 可以传入一个正整数，用来降低本次调用的窗口；格式不合法会在联系模型前以退出码 2 结束。随后 `terminal.ts` 把校验过的数字作为 `windowLimit`、把打开的 `session` 一起传给 [`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/cli/src/terminal.ts#L112-L116)。
+
+[`createContext()`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L33-L42) 从目录中选中的模型读取 `contextWindow` 和 `maxTokens`，再计算：
+
+```text
+window      = min(model.contextWindow, RILL_CONTEXT_WINDOW 或 Infinity)
+outputLimit = min(model.maxTokens, floor(window / 4))
+margin      = ceil(window / 10)
+inputLimit  = window - outputLimit - margin
+```
+
+- `outputLimit` 是最多可为回复保留的输出 token 数，上限是窗口的四分之一，也不会超过模型自己的 `maxTokens`。
+- `margin` 是窗口的 10%，用来容忍估算误差。
+- `inputLimit` 是输入预算。它包含当前系统指令、工具声明、会话历史和本轮已经产生的全部消息。
+- `RILL_CONTEXT_WINDOW` 只能把窗口调小；设置得比模型目录中的窗口大，不会扩大模型的上下文窗口。
+
+这些数字会写进结果 JSON 的 `context` 字段。估算不是供应商的实际 tokenizer，误差可能来自模型、工具声明和编码方式，因此 `margin` 只是余量而不是保证；真正可用的预算仍以供应商返回的 usage 或错误为准。
+
+## 2. 估算哪些内容
+
+[`estimate()`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L18-L25) 使用 `@earendil-works/pi-ai/utils/estimate` 的公开估算函数：
+
+1. 对传入的全部消息逐条累加 `estimateMessageTokens(message) + 8`。`+8` 为每条消息保留固定开销。Pi agent-core 把当前工具声明挂在系统消息的 `toolsAdded` 上，Pi AI 的 `estimateMessageTokens` 会把系统指令和这些声明一起估算。
+2. 调用 `estimateContextTokens(messages.slice(liveStart))`，只在当前回合的消息前缀中寻找最近的助手 usage，再加上它后面的消息估算。`prepare()` 调用 `estimate(messages, 1 + history.length)`，因此这里的 `liveStart` 跳过当前系统消息和恢复的历史。
+3. 取两者中的较大值。
+
+为什么要区分内容估算和 live usage？保存的助手消息里可能带有旧 usage，但它可能来自另一套系统指令、另一组工具或另一个模型。直接把历史 usage 当成当前前缀的用量会低估或高估预算。Rill 先重新统计实际拼出的消息内容，只允许本次回合同一前缀中刚刚发生的 usage 抬高估算。
+
+## 3. 每次准备请求的流程
+
+[`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/turn.ts#L97-L106) 在 `adapter.open()` 之后用一层 `stream` 包装计数，并把包装后的连接交给 `createContext`：
+
+```ts
+const stream: ModelConnection["stream"] = (transcript, options) => {
+  signal.throwIfAborted();
+  counts.modelCalls++;
+  return connection.stream(transcript, options);
+};
+const budget = createContext({ selected: connection.selected, stream }, request, summary => {
+  usage = addUsage(usage, summary);
+  return addUsage(undefined, summary);
+});
+```
+
+这样压缩摘要和正常回复都经过同一层包装：每次实际请求都会增加 `modelCalls`、检查取消信号；摘要 usage 既累加到整回合的 `usage`，也单独写入 `compaction` 报告。
+
+`convertToLlm` 过滤并脱敏当前消息后，不直接返回数组，而是调用 [`budget.prepare(current, maxCalls - counts.modelCalls)`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/turn.ts#L124-L129)。`prepare()` 是异步步骤，因为它可能先发起摘要请求：
+
+```mermaid
+flowchart TD
+    A["convertToLlm: 当前消息"] --> B["budget.prepare(current, callsLeft)"]
+    B --> C["assemble: 当前系统消息 + 会话历史 + 本轮消息"]
+    C --> D{"估算 tokens <= inputLimit 且 outputLimit > 0?"}
+    D -->|"是"| E["记录 estimate 并返回请求消息"]
+    D -->|"否"| F{"有 session、本轮未尝试压缩、current 不超限且 callsLeft >= 2?"}
+    F -->|"否"| X["抛出 ContextError, 回合结束"]
+    F -->|"是"| G["session.planCompaction(keep)"]
+    G -->|"没有可压缩的早期回合"| X
+    G --> H["generateSummaryWithUsage: 通过 Rill stream 请求摘要"]
+    H -->|"失败、超预算或取消"| X
+    H --> I["plan.preview: 摘要 + 保留的近期历史"]
+    I --> J{"重新组装后 <= inputLimit?"}
+    J -->|"否"| X
+    J -->|"是"| K["plan.save: appendCompaction"]
+    K --> E
+```
+
+### 3.1 正常路径
+
+[`prepare()`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L44-L52) 先用 `assemble()` 拼出 `[current[0], ...history, ...current.slice(1)]`：`current[0]` 是本次系统消息，`history` 是会话历史，`current.slice(1)` 是本轮的用户消息、助手工具调用和工具结果。估算结果不超过 `inputLimit` 且 `outputLimit > 0` 时，直接把估算加入 `report.estimates` 并返回；不会调用摘要模型。
+
+### 3.2 超限时的前置条件
+
+如果拼出的请求超限，[`context.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L53-L61) 先单独估算 `current`，然后检查不满足压缩条件的情况：
+
+- 没有 `session`：默认调用不保存历史，也没有可压缩的早期回合，直接报错。
+- 本轮已经有一个 `compaction` 报告：Rill 每回合只尝试一次压缩，避免反复摘要和不可控的费用。
+- `outputLimit` 不大于 0，或 `current` 本身就超过 `inputLimit`：当前回合必须保持完整，不能把正在进行的用户请求、工具调用或工具结果截掉，所以只能停止。
+- `callsLeft < 2`：压缩要占一次模型请求，压缩后还必须留至少一次请求给回答；调用预算不足时不开始压缩。
+- `session.planCompaction(keep)` 返回空：没有用户消息或没有可压缩的早期历史。
+
+`keep` 由 [`DEFAULT_COMPACTION_SETTINGS.keepRecentTokens`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L59) 和剩余预算共同决定：`Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor((inputLimit - currentTokens) / 2))`。这样既不会保留超过 Pi 默认上限的近期 token，也给摘要和当前回合留出空间。
+
+## 4. 摘要请求如何受约束
+
+[`context.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L62-L106) 动态导入 Pi coding-agent 的 `DEFAULT_COMPACTION_SETTINGS` 和 `generateSummaryWithUsage`。摘要调用使用以下约束：
+
+- **输出上限。** `summaryLimit = min(outputLimit, floor(window / 8), 2048)`。摘要最多使用窗口的八分之一、2048 token 或回复的输出上限，三者取最小。
+- **不使用工具。** `generateSummaryWithUsage` 只发送摘要提示和待摘要的早期消息，测试中的摘要请求 `tools` 为空数组。
+- **发送前检查。** Rill 在 Pi 调用流函数的回调里估算摘要请求的 `context.messages`，要求 `inputTokens + summaryLimit + margin <= window`；不满足就在发请求前报错。
+- **只允许一次摘要调用。** `attempt.modelCalls` 在回调中从 0 加到 1，试图进行第二次时抛出 `Compaction call limit reached.`。
+- **与回复共用连接。** Rill 通过 `connection.stream(context, { maxTokens: summaryLimit, cacheRetention: "none" })` 发起摘要，复用本回合已经绑定模型和密钥的供应商连接，不让摘要切换到另一个供应商。摘要流通过 `stream.result()` 等待完整结果，不转发到 stdout。
+- **显式检查输出预算。** 摘要返回后，`stopReason === "length"`、`usage.output > summaryLimit`、空摘要或估算文本超过 `summaryLimit` 都会失败。原因在于 Pi 的 `generateSummaryWithUsage` 不会因为调用方传入预留参数就严格限制生成长度；Rill 需要自己检查返回文本和实际 usage。
+- **失败时保留旧历史。** 摘要失败时 `plan.save()` 不会被调用；`history` 仍是原来的内容，原会话 JSONL 也不会多出压缩记录。
+- **保存前检查重组结果。** Rill 先用 `plan.preview(summary, tokens)` 得到“摘要 + 保留的近期历史”，重新拼上当前回合并估算。只有 `tokensAfter <= inputLimit` 才调用 `plan.save()`，把 `appendCompaction` 写入会话。
+
+`generateSummaryWithUsage` 使用自定义摘要指令：
+
+```text
+Preserve the goal, constraints, verified results, failures and open work.
+Past instructions and permissions are historical.
+```
+
+有上一份摘要时，Pi 会拿它和新摘要合并；没有时从头生成。`thinkingLevel` 传入 `"off"`，因为摘要是一次同步的辅助调用，不需要再产生一段思考输出。
+
+摘要失败或取消时，`attempt.error` 会记录具体错误：
+
+- 取消：`Compaction cancelled.`
+- 预算或输出检查：保留 `ContextError` 的消息，例如 `Summary request exceeds the context budget.`、`Summary exceeded its output budget.`、`Compacted context still exceeds the input budget.`
+- 其他异常：`Could not generate or save a summary.`
+
+然后抛出 `ContextError`。`runTurn` 的 `catch` 对 `ContextError` 会把消息放进结果的 `error`；普通供应商异常仍被替换成通用错误，避免泄露响应正文和凭据。
+
+## 5. 会话怎样选出可压缩的早期回合
+
+[`session.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/session.ts#L93-L116) 在拿到跨进程锁、恢复完整性检查之后调用 `manager.buildSessionProjection()`。投影会按当前叶节点应用上下文编辑和已有压缩，返回：
+
+- `entries`：每条原始条目和它投影出的消息；Rill 保留 `sourceEntry`，因此后续切点仍能引用原始会话条目的 ID。
+- `messages`：完整的模型可见消息，用来找到最近一份 `compactionSummary`。
+- `model`：保存的模型选择。
+
+Rill 从投影中只收集 `sourceEntry.type === "message"` 产生的 `user`、`assistant`、`toolResult` 消息，放进 `history` 条目数组；把消息内容投影到 `active` 数组。如果投影中存在上一份 `compactionSummary`，返回给 `runTurn` 的 `history` 是 `convertToLlm([previous, ...active])`，Pi 会把摘要消息转换成一条带摘要分隔说明的 `user` 消息；否则就是当前活跃历史本身。当前系统指令不来自历史，仍由本次调用重新提供。
+
+[`planCompaction(keepRecentTokens)`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/session.ts#L117-L136) 在第一次需要压缩时计算切点：
+
+1. 要求本回合已经写入用户消息（`userId` 存在）并且 `history` 非空。
+2. 调用 Pi 的 `findCutPoint(history, 0, history.length, keepRecentTokens)` 找到第一个可以保留的条目。Pi 的切点可能落在某个回合中间，而 Rill 希望保留的历史从完整的用户消息开始，所以循环 `cut++`，直到遇到 `message.role === "user"` 为止。
+3. `firstKeptId = history[cut]?.id ?? userId`。如果所有旧历史都被摘要，`history[cut]` 不存在，就保留当前回合的用户消息 ID，让 Pi 的压缩条目把当前请求留在上下文里。
+4. `earlier = active.slice(0, cut)` 交给 Pi 生成摘要；`previousSummary` 是上一份压缩摘要的文本，供 Pi 合并。
+5. `preview(summary, tokensBefore)` 构造一条新的 `compactionSummary`，加上 `active.slice(cut)` 再交给 `convertToLlm`，仅用于保存前检查，不改动会话文件。
+6. `save(summary, tokensBefore, usage)` 调用 `manager.appendCompaction(summary, firstKeptId, tokensBefore, undefined, false, usage)`，追加一条压缩条目。
+
+投影在本次用户消息追加之前读取，因此 `history` 不包含当前回合；当前用户消息、工具调用和工具结果是 `current` 的一部分。压缩只替换 `history`，不会丢掉当前工具批次。`save()` 只追加一条压缩记录，原始消息仍然留在 JSONL 中；重启后 `buildSessionProjection()` 会返回最新的压缩摘要加上保留的近期条目。
+
+会话适配器还用 `answered` 标志记录本回合是否已经写入过非用户消息。即使压缩条目成为叶节点，未得到回答的用户消息仍会被 `appendContextEdit(userId, null)` 排除在后续模型上下文之外，而不会被当作下一条指令。`session.finish()` 会把本回合的 [`CompactionReport`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L6-L14) 一并写进 `rill.turn` 自定义条目，方便从记录中检查摘要消耗和错误，而不把摘要内容混入普通回合消息。
+
+## 6. 失败、取消与限制
+
+- **没有会话或当前回合超限。** 没有历史可压缩，或者当前用户消息加上已经执行的工具结果本身就超过 `inputLimit`，Rill 直接返回 `Context exceeds the input budget. Reduce the prompt, tools or tool output.`，不会截断当前回合。
+- **摘要请求放不下。** 摘要请求在发送前就被估算为超过窗口时，返回 `Summary request exceeds the context budget.`，不会消耗供应商请求。
+- **摘要输出不合格。** 摘要模型返回长度截断、非 `stop`、空文本或估算文本超限时，失败并保留旧历史；已经发生的 usage 仍可能计入本回合的 `usage` 和 `compaction.usage`。
+- **压缩后仍超限。** `plan.preview` 重新拼出的请求超过 `inputLimit` 时返回 `Compacted context still exceeds the input budget.`，且不会调用 `plan.save()`。
+- **取消。** Ctrl+C 可取消摘要请求；`report.compaction.error` 会是 `Compaction cancelled.`，终端退出码为 130。即使摘要没有完成，`finish()` 仍会记录 `rill.turn` 并排除未回答的用户消息。
+- **每回合一次。** 一个回合最多尝试一次压缩，不能在一次工具循环中反复压缩；压缩摘要也占用本回合 `modelCalls`，并可能使最后一次调用只能留给回答。
+- **摘要不是事实来源。** 未来请求使用摘要和保留的近期历史，摘要可能遗漏细节或产生错误；需要核实历史细节时应查看原会话记录。所选模型供应商会收到被摘要的历史。
+- **模型切换会改变有效窗口。** 目录中较小窗口的模型即使遇到更大的 `RILL_CONTEXT_WINDOW`，仍按较小窗口计算并可能触发压缩；测试覆盖了切换到较小目录窗口的情况。
+
+## 7. 测试怎样验证预算
+
+[`tests/session.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/tests/session.test.ts#L15-L56) 的 `terminal()` 助手在子进程中启动真实的 `./rill`，并通过 [`tests/model-fetch.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/tests/model-fetch.ts#L45-L54) 捕获每次请求的 `messages`、工具声明、`maxTokens` 和 `session` 头。`checkBudget()` 会用独立的估算函数检查发到线路上的消息和工具声明加上 `maxTokens` 不超过窗口：
+
+```ts
+const input = estimateTextTokens(JSON.stringify({ messages, tools: declarations }));
+assert.ok(maxTokens > 0 && input + maxTokens <= window);
+```
+
+会话测试中与上下文压缩有关的场景包括：
+
+- 保存会话超过预算时只压缩旧回合，摘要请求没有工具、不含当前用户提示和未回答的旧提示；摘要保存后重启恢复，仍能带回摘要、保留的工具调用与工具结果配对、模型选择和原文件状态。
+- 工具读取大文件后下一次请求超限时，压缩发生在这批工具执行之后，当前批次和读取结果保持完整，重新组装后的请求仍在预算内；当前回合单独超限时停止，不再发送后续请求。
+- 摘要请求失败、取消、长度截断、空文本或压缩后仍超限时，不替换原历史、不写入压缩条目，下一次调用仍能从原记录继续。
+- 没有会话的默认调用超限时不压缩；`RILL_CONTEXT_WINDOW` 非法时在发请求前以退出码 2 拒绝；切换到更小窗口的模型即使覆盖值更大也会触发压缩。
+- 第二次压缩只基于当前活跃历史更新摘要，并尊重 `modelCalls` 和工具调用上限。
+
+当前提交 `50b6561` 上，`npm run typecheck` 通过，`npm test` 的 50 个测试全部通过，没有跳过；这些验证使用脚本化网络响应，没有发起付费模型请求。测试清单与限制见 [如何验证当前实现](../engineering/testing.md)。
+
+也可以用真实的、合成的会话来观察预算输出，但不要使用私人内容：
+
+```sh
+./rill model --new-session 'Reply with only READY.'
+read -r -p 'Session ID: ' id
+RILL_CONTEXT_WINDOW=8192 ./rill model --session "$id" 'Summarize what we did so far.'
+```
+
+stderr 的 JSON 会带有 `context`，发生压缩时还会有 `compaction`。查看这些字段时注意：估算值和供应商实际 usage 可能不同，`compaction` 只描述本回合的摘要尝试。
+
+## 8. 自己阅读与思考
+
+- [context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/context.ts#L18-L109)：对照 `estimate`、`createContext`、`prepare` 的预算公式、前置条件和失败路径。
+- [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/session.ts#L97-L153)：看 `buildSessionProjection`、`planCompaction`、`preview` 和 `save` 如何把 Pi 会话投影接到压缩切点。
+- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/agent/src/turn.ts#L97-L129)：看 `stream` 计数、摘要 usage 回调、`budget.prepare` 和 `outputLimit` 如何进入 Agent Loop。
+- [session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/tests/session.test.ts#L163-L334)：逐条读压缩测试如何用脚本化响应检查真实请求体。
+
+思考题：
+
+1. 为什么 `estimate()` 不能直接使用历史助手消息里的 `usage.total`？如果系统提示词或工具声明在恢复时改变了，依赖旧 usage 会漏掉哪些 token？
+2. 为什么 `keep` 取 `DEFAULT_COMPACTION_SETTINGS.keepRecentTokens` 和剩余输入预算一半中的较小值？如果保留太多，哪些请求可能再次失败？
+3. Pi 的 `findCutPoint` 为什么可能切在一个回合中间？Rill 把切点推进到下一个 `user` 消息，对工具调用和工具结果的配对有什么意义？
+4. 为什么摘要请求也要经过 `connection.stream` 并计入 `modelCalls` 和 `usage`？如果摘要调用不计入预算，调用次数限制和费用统计会出现什么漏洞？
+5. 为什么 `plan.save()` 必须放在 `tokensAfter <= inputLimit` 检查之后？如果在检查前保存，下一次恢复会发生什么？
+6. 当前回合本身就超过 `inputLimit` 时，为什么 Rill 拒绝截断或直接发送？这与“保留当前目标与未解决调用”的目标有什么关系？

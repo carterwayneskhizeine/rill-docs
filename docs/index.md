@@ -21,17 +21,18 @@ description: 从真实代码学习 Agentic AI Systems
 | [工具循环导读](./walkthrough/tool-loop.md) | 工具调用怎样被检查、执行、配对并送回模型 |
 | [工作区工具导读](./walkthrough/workspace-tools.md) | 文件读写、编辑和 Bash 检查的权限与隔离实现 |
 | [会话保存与恢复导读](./walkthrough/saved-sessions.md) | 会话目录、跨进程锁、完整性检查与历史重建 |
+| [上下文预算与压缩导读](./walkthrough/context-compaction.md) | 模型窗口预算、Pi 摘要、会话投影与压缩失败处理 |
 | [工程实践](./engineering/testing.md) | 取消、错误处理、脚本化测试与测试边界 |
 | [参考项目](./references/index.md) | Pi、Letta Code、OpenClaw、Hermes 等，以及 Rill 实际借鉴的部分 |
-| [开发日志](./journal/phase-1-step-4.md) | Phase 1 第 1–4 步实现、验证记录和经验 |
+| [开发日志](./journal/phase-1-step-5.md) | Phase 1 第 1–5 步实现、验证记录和经验 |
 | [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数与终端输出格式 |
 
 :::info 当前进度
-Phase 1 的第 1–4 步已经实现：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）、显式授权的工作区工具（`read`、`write`、`edit`、`bash`），以及可保存和恢复的会话（`--new-session`、`--session`、`--list-sessions`）。
+Phase 1 的第 1–5 步已经实现：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）、显式授权的工作区工具（`read`、`write`、`edit`、`bash`）、可保存和恢复的会话（`--new-session`、`--session`、`--list-sessions`），以及按模型窗口计算的上下文预算与压缩（`RILL_CONTEXT_WINDOW`、摘要早期回合并保存压缩检查点）。
 
-模型访问、Agent Loop、工具和会话存储使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema` 的 npm 公开接口；Rill 自己保留系统提示词、整批检查、权限边界、回合上限、失败判定，以及会话目录、跨进程锁、完整性检查和历史组装。跨进程锁使用 `proper-lockfile`。
+模型访问、Agent Loop、工具、token 估算、摘要生成和会话存储使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema` 的 npm 公开接口；Rill 自己保留系统提示词、整批检查、权限边界、回合上限、失败判定、预算与压缩策略，以及会话目录、跨进程锁、完整性检查、切点选择和历史组装。跨进程锁使用 `proper-lockfile`。
 
-第 5–6 步尚未实现：上下文组装与压缩、完整的 Harness 验收。默认调用仍然既不读取历史，也不保存会话；只有传入 `--new-session` 或 `--session ID` 才会保存会话。
+第 6 步 Harness 验收尚未完成。默认调用仍然既不读取历史，也不保存会话；只有传入 `--new-session` 或 `--session ID` 才会保存会话并在此后的回合中恢复历史或执行压缩。
 :::
 
-手册对应的源码版本：[`9c874f5`](https://github.com/carterwayneskhizeine/rill-agent/tree/9c874f541ad490fa22a66b34138d25f2032905a1)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 44 个测试全部通过（含 Bubblewrap 沙箱测试）。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。
+手册对应的源码版本：[`50b6561`](https://github.com/carterwayneskhizeine/rill-agent/tree/50b65610b80a03e8586939943010827c4db3356b)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 50 个测试全部通过（含 Bubblewrap 沙箱测试）。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。

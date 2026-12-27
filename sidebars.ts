@@ -11,6 +11,7 @@ const sidebars: SidebarsConfig = {
       'walkthrough/tool-loop',
       'walkthrough/workspace-tools',
       'walkthrough/saved-sessions',
+      'walkthrough/context-compaction',
     ]},
     {type: 'category', label: '工程实践', items: ['engineering/testing']},
     {type: 'category', label: '参考项目', items: ['references/index', 'references/earendil-works']},
@@ -19,6 +20,7 @@ const sidebars: SidebarsConfig = {
       'journal/phase-1-step-2',
       'journal/phase-1-step-3',
       'journal/phase-1-step-4',
+      'journal/phase-1-step-5',
     ]},
     {type: 'category', label: 'API 参考', items: [
       'api/model-adapter',

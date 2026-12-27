@@ -5,7 +5,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 const config: Config = {
   title: 'Rill Developer Handbook',
   tagline: '通过 Rill 的真实源码学习 Agentic AI Systems',
-  favicon: 'img/rill.svg',
+  favicon: 'img/rill-logo.png',
   url: process.env.RILL_DOCS_URL || 'https://rill-agent-docs.goldierill.com',
   baseUrl: '/',
   trailingSlash: true,
@@ -32,7 +32,7 @@ const config: Config = {
     colorMode: {respectPrefersColorScheme: true},
     navbar: {
       title: 'Rill',
-      logo: {alt: 'Rill', src: 'img/rill.svg'},
+      logo: {alt: 'Rill', src: 'img/rill-logo.svg'},
       items: [
         {type: 'docSidebar', sidebarId: 'handbook', position: 'left', label: '开发者手册'},
         {href: 'https://github.com/carterwayneskhizeine/rill-agent', label: '源码 · GitHub', position: 'right'},

@@ -4,6 +4,10 @@ title: Phase 1 · 第三步：工作区工具与按次授权
 
 源码基线：[`a512927`](https://github.com/carterwayneskhizeine/rill-agent/tree/a512927dcf3622cf57991b6086e965951d3e887a)。
 
+:::note 历史记录
+本页保留当时的实现方式：`read.ts`、`write.ts`、`edit.ts`、`edit-diff.ts`、`truncate.ts` 后来已在 [`23b6c69`](https://github.com/carterwayneskhizeine/rill-agent/commit/23b6c69b0e853c29d20278d4e88ccbc48d747e40) 中删除，第 3 步改用 `@earendil-works/pi-coding-agent` 的工具工厂，并用 `RILL_SYSTEM_PROMPT` 提供系统指令。当前实现和事故记录见 [npm 包迁移记录](./phase-1-npm-packages.md)。
+:::
+
 ## 已完成
 
 - **适配 Pi 文件与 Bash 工具**：新增 `packages/tools`，从 Pi coding-agent 适配 `read`、`write`、`edit`、Bash 工具、截断工具和对应测试，保留 [MIT 许可](https://github.com/carterwayneskhizeine/rill-agent/blob/a512927dcf3622cf57991b6086e965951d3e887a/packages/tools/LICENSE)。
@@ -36,4 +40,4 @@ Phase 1 还剩第 4–6 步：
 - **Context and compaction**：组装项目规则、历史和工具描述，超长时压缩并确认下一请求仍能放下当前目标与未解决调用。
 - **Harness acceptance**：通过实际入口完成端到端会话和小型编码任务，同时测试脚本化失败和真实模型。
 
-在这些完成前，当前终端仍然每次调用只运行一个全新回合，不保存会话，也没有上下文压缩或个人记忆。
+后续变化：系统提示词已经通过 `RILL_SYSTEM_PROMPT` 实现，工具与 Agent Loop 也已改为 Pi npm 包公开接口，见 [npm 包迁移记录](./phase-1-npm-packages.md)。在这些完成前，当前终端仍然每次调用只运行一个全新回合，不保存会话，也没有上下文压缩或个人记忆。

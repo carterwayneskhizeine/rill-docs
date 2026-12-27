@@ -9,4 +9,4 @@ title: Phase 1 · 第一步
 - 下一步：根据实际工程路线扩展消息结构与 Agent Loop、工具调用，随后实现会话和上下文压缩。
 - 当前不做：独立个人记忆系统、后台任务、多端 UI 等。
 
-这是第一步完成时的历史记录。后续进展见 [第二步](./phase-1-step-2.md) 和 [第三步](./phase-1-step-3.md)；当前完整架构见 [当前架构](../architecture/overview.md)。
+这是第一步完成时的历史记录。后续进展见 [第二步](./phase-1-step-2.md)、[第三步](./phase-1-step-3.md) 和 [npm 包迁移记录](./phase-1-npm-packages.md)；当前完整架构见 [当前架构](../architecture/overview.md)。

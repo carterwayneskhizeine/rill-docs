@@ -30,7 +30,14 @@ echo 'Reply with exactly RILL_OK.' | ./rill model --model zai-coding-cn/glm-5.3-
 
 模型回复的文本流式写入 stdout，回合统计 JSON 写入 stderr。按 Ctrl+C 取消当前回合，退出码为 130。只有在正常结束且没有失败或被阻止的工具时，退出码才是 0；参数、模型或工作区无效时退出码为 2。
 
-每次调用都会启动一个全新回合，不加载 Pi profile 或个人记忆。发送请求会把提示词、工具说明以及被授权的工作区内容交给所选模型供应商；不要把密钥或私人资料放进提示词和共享目录。
+可以用 `RILL_SYSTEM_PROMPT` 为本次回合提供可信的系统指令。它作为 `system` 消息排在用户消息之前，并在工具调用后的下一次请求中继续保留；它不能替模型获得工具权限。
+
+```bash
+RILL_SYSTEM_PROMPT='Only use the tools that are explicitly authorized. Report verified results.' \
+  ./rill model 'Call echo once with value RILL_42.'
+```
+
+每次调用都会启动一个全新回合，不加载 Pi profile 或个人记忆。模型访问、工具循环和文件/Bash 工具分别来自 Pi 的 npm 包，但 Rill 不启动 Pi CLI，也不读取 `~/.pi`。发送请求会把提示词、系统指令、工具说明以及被授权的工作区内容交给所选模型供应商；不要把密钥或私人资料放进提示词和共享目录。
 
 ## 第一次工具调用
 
@@ -73,4 +80,4 @@ npm run typecheck
 npm test
 ```
 
-测试使用脚本化网络响应，不需要真实 API Key。没有 Bubblewrap 时，依赖沙箱的测试会自动跳过，其余测试仍会运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)。
+测试使用脚本化网络响应，不需要真实 API Key。测试会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果和权限边界。没有 Bubblewrap 时，依赖沙箱的测试会自动跳过，其余测试仍会运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)。

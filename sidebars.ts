@@ -17,6 +17,7 @@ const sidebars: SidebarsConfig = {
       'journal/phase-1-step-1',
       'journal/phase-1-step-2',
       'journal/phase-1-step-3',
+      'journal/phase-1-npm-packages',
     ]},
     {type: 'category', label: 'API 参考', items: [
       'api/model-adapter',

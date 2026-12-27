@@ -4,6 +4,10 @@ title: Phase 1 · 第二步：有界工具循环
 
 本阶段最终代码基线：[`303a156`](https://github.com/carterwayneskhizeine/rill-agent/tree/303a156f7285d260f6d934cbcd63b8d0bbfd3cf2)。主要实现提交是 [`62122e7`](https://github.com/carterwayneskhizeine/rill-agent/commit/62122e7d5fca7b9ac57eaa938b6baf89fe6e723a)，随后 `303a156` 清理了旧的 Pi CLI、扩展、记忆存储和实验代码。
 
+:::note 历史记录
+本页保留当时的实现方式：`agent-loop.ts` 和 `types.ts` 后来已在 [`1a39e00`](https://github.com/carterwayneskhizeine/rill-agent/commit/1a39e00907f6f6657bc450535935936bbc32656e) 中删除，第 2 步改用 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop`。当前实现见 [npm 包迁移记录](./phase-1-npm-packages.md)。
+:::
+
 ## 已完成
 
 - **独立包结构**：`packages/ai` 放模型适配，`packages/agent` 放 Agent Loop 与回合逻辑，`packages/cli` 放终端入口；启动器 `rill` 只保留 `model` 命令。

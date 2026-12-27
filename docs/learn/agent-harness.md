@@ -25,20 +25,23 @@ flowchart TD
 当前 Rill 的实现有几个明确边界：
 
 - 每次命令行调用只运行一个回合，不保存跨进程会话。
+- 系统提示词来自本回合的 `RILL_SYSTEM_PROMPT`，作为第一条 `system` 消息随每次模型请求发送；没有设置时为空字符串。
 - 可用工具默认只有 `echo`；工作区工具需要显式授权。
+- Rill 使用 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop` 负责流式消息与工具调度，但整批参数校验、工具启用范围、次数上限和失败判定仍由 Rill 的 `runTurn` 决定。
+- 文件与 Bash 工具来自 `@earendil-works/pi-coding-agent` 的工具工厂；Rill 通过 operations 注入目录描述符检查、原子写入、精确匹配和 Bubblewrap 沙箱。
 - 模型请求和工具执行都有次数上限；没有进度却重复调用会被拒绝。
 - 工具失败或参数不合法时，回合最终不算成功，即使模型回复声称成功。
 - 上下文压缩、会话恢复、个人记忆、Skill 和后台任务还没有实现。
 
 ## 常见概念
 
-- **Model Adapter**：屏蔽不同模型供应商 API 差异。Rill 的 `ModelAdapter` 负责列出模型、校验并绑定所选供应商的凭据，再返回调用 Pi AI 的流式函数。
-- **Agent Loop**：决定何时再发起模型请求、何时执行工具、何时退出。Rill 从 Pi agent-core 适配了 `runAgentLoop`，并在自己的 `runTurn` 中施加更严格的回合规则和次数限制。
-- **Tool**：模型可以请求执行的能力。每个工具有 JSON Schema 参数、权限条件和执行函数。Rill 先检查整批调用，再按顺序执行。
+- **Model Adapter**：屏蔽不同模型供应商 API 差异。Rill 的 `ModelAdapter` 负责列出模型、校验并绑定所选供应商的凭据，再返回调用 `@earendil-works/pi-ai` 的流式函数。
+- **Agent Loop**：决定何时再发起模型请求、何时执行工具、何时退出。Rill 把本轮消息、工具和模型流交给 `@earendil-works/pi-agent-core` 的 `runAgentLoop`，同时在自己的 `runTurn` 中施加整批检查、次数限制和取消策略。
+- **Tool**：模型可以请求执行的能力。每个工具有 JSON Schema 参数、权限条件和执行函数。Rill 的 `echo` 工具在代码里定义，`read`、`write`、`edit`、`bash` 由 Pi coding-agent 工厂生成后由 Rill 收紧参数和 operations。Rill 先检查整批调用，再按顺序执行。
 - **Tool Call 与 Tool Result 配对**：模型返回的每个 `toolCall` 都有 `id`；执行结果必须以相同的 `toolCallId` 写回下一条消息，否则下一轮请求不完整。
 - **Turn**：一次用户请求驱动的完整工作单元，从发出提示词开始，到模型给出最终回答或回合被停止为止。
 - **Session**：保存同一会话的消息及状态。Rill 目前只有进程内的消息数组，还没有把会话持久化或在重启后恢复。
-- **Context Engineering**：选择给模型哪些消息、指令和工具描述。Rill 现在每次只发送一条当前用户消息，以及本轮允许的工具声明。
+- **Context Engineering**：选择给模型哪些消息、指令和工具描述。Rill 现在每次请求发送当前系统指令、当前用户消息、本轮工具声明，以及本回合产生的工具调用与结果。
 - **Durability**：进程中断后能否恢复工作，避免重复执行有副作用的操作。这属于后续步骤，目前不实现。
 
 不用把旧 Pi 实验中的记忆、工具和会话能力当成独立 Harness 已经具备的功能。那些实验代码已经在提交 `303a156` 中移除；当前代码只保留独立终端和它需要的库。

@@ -10,15 +10,19 @@ title: 参考项目
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | 工具、Skill、Agent 运行及文档系统 |
 | [Alma](https://github.com/yetone/alma) | Harness、工作流与工程实践 |
 
-## Rill 实际借鉴的部分
+## Rill 实际使用的部分
 
-在当前 Phase 1 实现中，Rill 实际依赖和适配的上游代码只有 Pi 的 MIT 许可部分：
+在当前 Phase 1 实现中，Rill 直接使用 Pi 的四个 npm 包，并通过公开导出的选项和 operations 保留自己的策略边界：
 
-- **模型访问**：直接使用 `@earendil-works/pi-ai` 库，并由 Rill 的 [`ModelAdapter`](../api/model-adapter.md) 包装模型发现、凭据、会话 ID、流式事件和取消。
-- **Agent Loop**：[`packages/agent/src/agent-loop.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/a512927dcf3622cf57991b6086e965951d3e887a/packages/agent/src/agent-loop.ts) 和 [`types.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/a512927dcf3622cf57991b6086e965951d3e887a/packages/agent/src/types.ts) 适配自 Pi 的 `packages/agent`，保留 [MIT 许可](https://github.com/carterwayneskhizeine/rill-agent/blob/a512927dcf3622cf57991b6086e965951d3e887a/packages/agent/LICENSE)，并在 Rill 的 `runTurn` 中增加工具检查和次数限制。
-- **文件与 Bash 工具**：[`packages/tools/src`](https://github.com/carterwayneskhizeine/rill-agent/tree/a512927dcf3622cf57991b6086e965951d3e887a/packages/tools/src) 适配自 Pi coding-agent 的 `read`、`write`、`edit` 和 Bash 工具及对应测试，保留 [MIT 许可](https://github.com/carterwayneskhizeine/rill-agent/blob/a512927dcf3622cf57991b6086e965951d3e887a/packages/tools/LICENSE)，并增加了 Rill 的显式授权、路径检查和 Bubblewrap 沙箱。
-- **尚未借鉴的部分**：Session 持久化、上下文组装与压缩、扩展系统、Skill、MCP、记忆和后台任务仍在后续步骤中，不能把 Pi 的对应能力当成 Rill 已经实现。
+- **模型访问**：依赖 `@earendil-works/pi-ai`，由 Rill 的 [`ModelAdapter`](../api/model-adapter.md) 包装模型发现、凭据绑定、会话 ID、流式事件和取消；系统提示词、历史消息和工具声明由调用方传入。
+- **Agent Loop**：依赖 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop`；Rill 的 [`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/src/turn.ts) 传入系统消息与工具，负责整批参数校验、调用上限、取消时的配对、结果脱敏和失败判定。之前复制的 `agent-loop.ts`、`types.ts` 已在 `1a39e00` 中删除。
+- **工作区工具**：依赖 `@earendil-works/pi-coding-agent` 的公开 `createReadTool`、`createWriteTool`、`createEditTool`、`createBashTool` 工厂；Rill 通过 `operations` 注入目录描述符路径检查、原子写入、唯一字面匹配和 Bubblewrap 沙箱。之前复制的 `read.ts`、`write.ts`、`edit.ts`、`edit-diff.ts`、`truncate.ts` 已在 `23b6c69` 中删除。
+- **参数 Schema**：依赖 `@earendil-works/pi-schema` 的 `compile`、`equal` 等公开接口生成和执行工具参数校验。
+- **保留的适配与许可**：`packages/agent/test/agent-loop.test.ts` 与 `packages/tools/test/tools.test.ts` 包含适配自 Pi 的测试，保留 [agent LICENSE](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/LICENSE) 和 [tools LICENSE](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/tools/LICENSE)。`pi-coding-agent` 包内也包含 Pi 可执行文件，但 Rill 不启动它，不加载 `~/.pi`，也不使用其扩展宿主、UI 或记忆功能。
+- **尚未使用的部分**：Session 持久化、上下文组装与压缩、扩展系统、Skill、MCP、记忆和后台任务仍在后续步骤中，不能把 Pi 的对应能力当成 Rill 已经实现。
 
-详细的既有源码调查仍留在 [rill-agent/docs/reference](https://github.com/carterwayneskhizeine/rill-agent/tree/a512927dcf3622cf57991b6086e965951d3e887a/docs/reference)，避免维护两份同样的研究报告。Rill 的 [docs/cli.md](https://github.com/carterwayneskhizeine/rill-agent/blob/a512927dcf3622cf57991b6086e965951d3e887a/docs/cli.md) 记录了当前终端的可运行命令和权限。
+一次 npm 包迁移的取舍和验证记录见 [npm 包迁移记录](../journal/phase-1-npm-packages.md)；可选工具参数的事故记录见 [postmortem/002](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/postmortem/002-optional-tool-arguments.md)。
+
+详细的既有源码调查仍留在 [rill-agent/docs/reference](https://github.com/carterwayneskhizeine/rill-agent/tree/23b6c69b0e853c29d20278d4e88ccbc48d747e40/docs/reference)，避免维护两份同样的研究报告。Rill 的 [docs/cli.md](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/docs/cli.md) 记录了当前终端的可运行命令和权限。
 
 学习时区分参考项目的实际实现、Rill 已实现的功能和未来计划。

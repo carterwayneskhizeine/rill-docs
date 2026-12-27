@@ -33,8 +33,6 @@ title: Phase 1 · 第四步：会话保存与恢复
 
 ## 下一步
 
-Phase 1 还剩第 6 步；第 5 步的上下文预算与压缩已经完成，见 [第五步：上下文预算与压缩](./phase-1-step-5.md) 和 [上下文预算与压缩导读](../walkthrough/context-compaction.md)。
-
-- **Harness acceptance**：通过实际入口完成端到端会话和小型编码任务，同时测试脚本化失败和真实模型，覆盖足够多的供应商与边界情况。
+Phase 1 的后续步骤已经完成：第五步见 [第五步：上下文预算与压缩](./phase-1-step-5.md)，第六步见 [第六步：Harness 验收](./phase-1-step-6.md)，真实验收记录见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。
 
 默认调用仍然每次只运行一个全新回合，不保存会话；保存会话时使用上下文中描述的预算检查与压缩。实现细节见 [会话保存与恢复导读](../walkthrough/saved-sessions.md)。

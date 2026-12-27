@@ -2,7 +2,7 @@
 title: AgentTool 与工作区工具
 ---
 
-源码基线：[`50b6561`](https://github.com/carterwayneskhizeine/rill-agent/tree/50b65610b80a03e8586939943010827c4db3356b)。工具接口和工作区工具组装见 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/tools/src/index.ts#L8-L13)；文件工具见 [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/tools/src/files.ts)，Bash 工具见 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/tools/src/bash.ts)。`AgentTool`、`AgentToolCall`、`AgentToolResult` 等从 `@earendil-works/pi-agent-core` 导入，`@earendil-works/pi-schema` 用于构建参数 Schema 并在执行前校验原始 JSON。
+源码基线：[`12a61d9`](https://github.com/carterwayneskhizeine/rill-agent/tree/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45)。工具接口和工作区工具组装见 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/tools/src/index.ts#L8-L13)；文件工具见 [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/tools/src/files.ts)，Bash 工具见 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/tools/src/bash.ts)。`AgentTool`、`AgentToolCall`、`AgentToolResult` 等从 `@earendil-works/pi-agent-core` 导入，`@earendil-works/pi-schema` 用于构建参数 Schema 并在执行前校验原始 JSON。
 
 ## AgentTool
 
@@ -38,7 +38,7 @@ interface AgentToolResult<T = JsonValue | undefined> {
 
 模型看到的工具描述来自 `description` 和 `parameters`。执行结果中的 `content` 会作为工具结果文本送回模型；`details` 和 `structuredContent` 不发给模型，用于程序化检查和日志。工具失败可以抛出异常，也可以返回 `isError: true`；`turn.ts` 会把两种失败都记录为 `error`（真正执行过）或 `blocked`（未执行）。
 
-Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（这是 `@earendil-works/pi-coding-agent` 工具定义支持的选项），关闭 Pi 的严格采样，避免省略的可选字段在请求体里变成必填 `null`；完整原因见 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/postmortem/002-optional-tool-arguments.md)。
+Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（这是 `@earendil-works/pi-coding-agent` 工具定义支持的选项），关闭 Pi 的严格采样，避免省略的可选字段在请求体里变成必填 `null`；完整原因见 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/postmortem/002-optional-tool-arguments.md)；恢复会话后模型请求本轮未启用的工具会被阻断，见 [事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/postmortem/003-historical-tool-permission.md)。
 
 ## 内置工具一览
 
@@ -91,7 +91,7 @@ Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（
 - `sessionId`：使用 `--new-session` 或 `--session` 且本回合实际调用了模型时出现，对应会话的完整 ID；压缩摘要调用也计入 `modelCalls`。
 - `modelCalls`：本回合实际发起的模型请求数，包括压缩摘要请求。
 - `toolCalls`：状态为 `ok` 的工具数；被阻止或执行失败的调用不计入。
-- `toolResults`：按执行顺序列出每个工具结果。`status` 为 `ok`、`blocked`（未执行，例如参数无效或前一个工具失败）或 `error`（执行后失败或超时）；`bash` 的结果带 `exitCode`。
+- `toolResults`：按执行顺序列出每个工具结果。`name` 通常是工具名；如果模型请求了本轮未启用的工具，事件统计会把它记为 `unknown`。`status` 为 `ok`、`blocked`（未执行，例如参数无效、工具未启用或前一个工具失败）或 `error`（执行后失败或超时）；`bash` 的结果带 `exitCode`。`ok` 只说明当时执行成功，后续请求失败或重启不会自动重放工具，也不能说明文件此后没有被独立修改。
 - `usage`：跨多次模型请求累计的 token 用量，包含摘要请求和正常回复；没有收到用量时可能省略。
 - `context`：模型窗口和输入/输出预算，以及按顺序记录的正常回复请求输入估算；发生压缩时压缩后的估算也会加入 `estimates`。模型适配器打开失败时可能没有该字段。
 - `compaction`：只有发生压缩尝试时出现。字段包括 `tokensBefore`、`tokensAfter?`、`modelCalls`、`inputTokens?`、`outputLimit`、`usage?` 和 `error?`；摘要失败或取消时 `error` 给出原因，没有写入压缩条目。
@@ -100,4 +100,6 @@ Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（
 
 `--list-sessions` 直接向 stdout 输出会话数组，每项包含 `id`、`modified` 和 `messageCount`；它不需要 API 密钥，失败时返回退出码 1，参数不合法时返回 2。会话文件中保存的工具结果已经替换掉 Pi Schema 错误可能包含的原始参数，用户消息和正常完成的助手回复也会实时追加；恢复时使用 `SessionManager.buildSessionProjection()` 的投影和最新摘要。保存失败时终端提示检查会话和工作区并以退出码 1 结束。
 
-退出码：`0` 表示正常结束且没有失败或被阻止的工具；`130` 表示取消（包括取消摘要）；`1` 表示其他错误（包括上下文超限、摘要失败和会话保存失败）；`2` 表示命令行参数、模型、工作区、会话或 `RILL_CONTEXT_WINDOW` 无效。
+退出码：`0` 表示正常结束且没有失败或被阻止的工具；`130` 表示取消（包括取消摘要）；`1` 表示其他错误（包括上下文超限、摘要失败、工具失败或未启用、会话保存失败）；`2` 表示命令行参数、模型、工作区、会话或 `RILL_CONTEXT_WINDOW` 无效。
+
+真实模型、重启和失败路径的验收记录见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。

@@ -28,7 +28,7 @@ export DEEPSEEK_API_KEY
 echo 'Reply with exactly RILL_OK.' | ./rill model --model zai-coding-cn/glm-5.3-flash
 ```
 
-模型回复的文本流式写入 stdout，回合统计 JSON 写入 stderr。按 Ctrl+C 取消当前回合，退出码为 130。只有在正常结束且没有失败或被阻止的工具时，退出码才是 0；参数、模型或工作区无效时退出码为 2。
+模型回复的文本流式写入 stdout，回合统计 JSON 写入 stderr。按 Ctrl+C 取消当前回合，退出码为 130。只有在正常结束且没有失败或被阻止的工具时，退出码才是 0；参数、模型或工作区无效时退出码为 2。流式文本是暂定内容：模型可能把历史里出现过的工具误当成当前权限，或在被阻止前已经输出文字；最终结果以退出码、stderr JSON 和实际文件为准，详见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)。
 
 可以用 `RILL_SYSTEM_PROMPT` 为本次回合提供可信的系统指令。它作为 `system` 消息排在用户消息之前，并在工具调用后的下一次请求中继续保留；它不能替模型获得工具权限。
 
@@ -99,6 +99,28 @@ printf 'color=green\n' | cmp - "$demo/sample.txt"
 
 `cmp` 没有输出并退出 0，才说明文件真的被改成了 `color=green`，而不仅仅是模型声称成功。Bash 工具需要 Linux 上的 `/usr/bin/bwrap`（Bubblewrap）并支持命名空间；缺少它时 Rill 会报错，不会退回到宿主机直接执行命令。工作区工具在非 Linux 环境不可用。
 
+## 保存并继续一个编码任务
+
+用一次性目录把保存会话、工作区写入、精确授权命令和跨进程恢复连起来。先准备一个故意写错的实现和一个检查脚本：
+
+```bash
+demo=$(mktemp -d)
+printf '%s\n' 'export function cost(count, price) { return count + price; }' > "$demo/cost.mjs"
+cat > "$demo/check.mjs" <<'JS'
+import assert from 'node:assert/strict';
+import { cost } from './cost.mjs';
+assert.equal(cost(3, 7), 21);
+assert.equal(cost(0, 7), 0);
+console.log("base-ok");
+JS
+./rill model --new-session --workspace "$demo" --allow-write --allow-bash 'node check.mjs' \
+  'Read both cost.mjs and check.mjs. Fix only cost.mjs with edit, then run node check.mjs and report the result.'
+read -r -p 'Session ID: ' id
+./rill model --session "$id" 'What did the check print?'
+```
+
+第一条调用会保存会话并返回 `sessionId`。第二次调用不传 `--workspace`，所以只能从保存的历史回答，不能读写文件。两个文件在模型编辑后都可能发生变化：`--allow-write` 授权整个目录，提示词里“只改 `cost.mjs`”不是权限限制。先在终端检查 `cost.mjs` 和 `check.mjs`，再独立运行 `node "$demo/check.mjs"`，不要在未检查时直接执行被模型改写过的脚本。
+
 下一步：阅读 [一次模型请求如何完成](./walkthrough/model-request.md)，然后进入 [工具循环导读](./walkthrough/tool-loop.md)。
 
 ## 不需要真实模型即可验证
@@ -108,4 +130,4 @@ npm run typecheck
 npm test
 ```
 
-测试使用脚本化网络响应，不需要真实 API Key。测试会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、会话文件完整性、上下文预算和压缩。没有 Bubblewrap 时，依赖沙箱的测试会自动跳过，其余测试仍会运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)。
+当前提交 `12a61d9` 上有 53 个测试，全部通过，没有跳过。测试使用脚本化网络响应，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、会话文件完整性、上下文预算和压缩。没有 Bubblewrap 时，依赖沙箱的测试会自动跳过，其余测试仍会运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启和压缩的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)。

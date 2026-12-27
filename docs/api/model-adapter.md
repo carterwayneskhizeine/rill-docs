@@ -2,7 +2,7 @@
 title: ModelAdapter
 ---
 
-源码：[`packages/ai/src/model.ts` @ 50b6561](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/ai/src/model.ts#L3-L36)，实现见 [`packages/ai/src/pi-model.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/packages/ai/src/pi-model.ts#L4-L27)。
+源码：[`packages/ai/src/model.ts` @ 12a61d9](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/ai/src/model.ts#L3-L36)，实现见 [`packages/ai/src/pi-model.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/ai/src/pi-model.ts#L4-L27)。
 
 ## 类型
 
@@ -90,8 +90,8 @@ if ("error" in connection) throw new Error(connection.error);
 // context.ts 也会通过同一连接发送压缩摘要，并显式传入 maxTokens。
 ```
 
-传给 `stream()` 的 `TranscriptContext` 由 `@earendil-works/pi-agent-core` 根据本轮消息和工具声明构造。`runTurn` 在 `convertToLlm` 中过滤掉 `pi-coding-agent` 会声明的 CLI 专用消息、替换被阻断工具的结果文本，并调用 `budget.prepare`：它把会话历史或上一份摘要插在当前系统消息之后，按所选模型窗口检查预算，必要时通过同一个 `stream` 发起摘要。Pi AI 的 `normalizeContext` 与工具声明逻辑继续负责把系统消息、历史消息和工具定义整理成供应商请求。测试 [tests/model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/50b65610b80a03e8586939943010827c4db3356b/tests/model.test.ts#L11-L41) 会直接传入 `systemPrompt`、两条历史消息和工具声明，验证它们实际出现在请求体中。
+传给 `stream()` 的 `TranscriptContext` 由 `@earendil-works/pi-agent-core` 根据本轮消息和工具声明构造。`runTurn` 在 `convertToLlm` 中过滤掉 `pi-coding-agent` 会声明的 CLI 专用消息、替换被阻断工具的结果文本，并调用 `budget.prepare`：它把会话历史或上一份摘要插在当前系统消息之后，按所选模型窗口检查预算，必要时通过同一个 `stream` 发起摘要。Pi AI 的 `normalizeContext` 与工具声明逻辑继续负责把系统消息、历史消息和工具定义整理成供应商请求。测试 [tests/model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/tests/model.test.ts#L11-L41) 会直接传入 `systemPrompt`、两条历史消息和工具声明，验证它们实际出现在请求体中。
 
 ## 当前边界
 
-接口是多轮和工具调用的形态，`RILL_SYSTEM_PROMPT` 会随每次请求发送。默认情况下 `runTurn` 每次只启动一条新的 user 消息，不读取历史，也不保存会话；使用 `--new-session` 或 `--session` 时，`session.ts` 通过会话投影提供历史（或最新摘要），并追加用户消息、助手回复、工具结果和回合结果。`convertToLlm` 把历史插在当前系统消息之后，旧工具调用 ID 不参与本回合的预算和拒绝检查；系统指令和工具授权始终以当前调用为准。保存会话超限时，`context.ts` 会检查预算、生成摘要并记录 `compaction`；没有会话或当前回合本身超限时停止，不截断当前回合。完整规则见 [上下文预算与压缩](../walkthrough/context-compaction.md)。供应商异常会被 `runTurn` 包装成通用错误，避免把响应正文或凭据写入输出；`ContextError` 的预算和摘要错误会保留消息；会话保存失败则会抛出固定的 `Could not save the session.`，由终端提示检查会话和工作区。
+接口是多轮和工具调用的形态，`RILL_SYSTEM_PROMPT` 会随每次请求发送。默认情况下 `runTurn` 每次只启动一条新的 user 消息，不读取历史，也不保存会话；使用 `--new-session` 或 `--session` 时，`session.ts` 通过会话投影提供历史（或最新摘要），并追加用户消息、助手回复、工具结果和回合结果。`convertToLlm` 把历史插在当前系统消息之后，旧工具调用 ID 不参与本回合的预算和拒绝检查；系统指令和工具授权始终以当前调用为准，历史中的工具调用不构成当前授权，模型请求当前未启用的工具会被拒绝。保存会话超限时，`context.ts` 会检查预算、生成摘要并记录 `compaction`；没有会话或当前回合本身超限时停止，不截断当前回合。完整规则见 [上下文预算与压缩](../walkthrough/context-compaction.md)。供应商异常会被 `runTurn` 包装成通用错误，避免把响应正文或凭据写入输出；`ContextError` 的预算和摘要错误会保留消息；会话保存失败则会抛出固定的 `Could not save the session.`，由终端提示检查会话和工作区。真实模型验收验证了同一保存会话在 `deepseek/deepseek-flash` 与 `opencode-go/deepseek-v4.1-flash` 之间的切换、取消和重启恢复，见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。

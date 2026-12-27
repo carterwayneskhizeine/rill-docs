@@ -33,8 +33,4 @@ title: Phase 1 · 第五步：上下文预算与压缩
 
 ## 下一步
 
-Phase 1 还剩第六步 Harness acceptance：
-
-- **Harness acceptance**：通过实际入口完成一段会话和一个小型编码任务，覆盖模型选择、进度查看和取消，并用真实模型及脚本化失败验证完整流程。
-
-实现细节见 [上下文预算与压缩](../walkthrough/context-compaction.md)、[会话保存与恢复](../walkthrough/saved-sessions.md) 和 [如何验证当前实现](../engineering/testing.md)。
+第六步 Harness acceptance 已经完成，见 [第六步：Harness 验收](./phase-1-step-6.md) 和 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。实现细节见 [上下文预算与压缩](../walkthrough/context-compaction.md)、[会话保存与恢复](../walkthrough/saved-sessions.md) 和 [如何验证当前实现](../engineering/testing.md)。

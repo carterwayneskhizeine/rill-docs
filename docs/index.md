@@ -8,23 +8,27 @@ description: 从真实代码学习 Agentic AI Systems
 
 通过自己开发的 Rill Agent，理解一个 AI Agent 从模型调用到自主执行任务的整个过程。
 
-这不只是使用手册。它将记录实际实现、设计取舍、源代码入口、调试方法和可重复的实验。每次开发完成一个功能，再把对应知识补充到手册中。
+这不只是使用手册。它记录实际实现、设计取舍、源码入口、调试方法和可重复的实验。每次开发完成一个功能，再把对应知识补充到手册中。
 
 ## 从哪里开始
 
 | 栏目 | 你会学到什么 |
 |---|---|
-| [快速开始](./getting-started.md) | 在终端发送第一条独立模型请求 |
+| [快速开始](./getting-started.md) | 发送第一条独立模型请求，并完成一次带工作区工具的工具回合 |
 | [Agentic AI Systems](./learn/agent-harness.md) | 模型、Agent Loop 与 Harness 的区别 |
-| [系统架构](./architecture/overview.md) | 从用户输入到模型流式输出的数据流 |
-| [源码导读](./walkthrough/model-request.md) | 阅读真实 TypeScript 代码及运行顺序 |
-| [工程实践](./engineering/testing.md) | 取消、错误处理、测试和隐私 |
-| [参考项目](./references/index.md) | Pi、Letta Code、OpenClaw、Hermes 等 |
-| [开发日志](./journal/phase-1-step-1.md) | 已实现内容与未来学习顺序 |
-| [API 参考](./api/model-adapter.md) | 模型适配器接口 |
+| [系统架构](./architecture/overview.md) | 从命令入口到模型请求、工具执行和结果校验的模块分工 |
+| [源码导读](./walkthrough/model-request.md) | 沿着真实 TypeScript 代码读一次模型请求 |
+| [工具循环导读](./walkthrough/tool-loop.md) | 工具调用怎样被检查、执行、配对并送回模型 |
+| [工作区工具导读](./walkthrough/workspace-tools.md) | 文件读写、编辑和 Bash 检查的权限与隔离实现 |
+| [工程实践](./engineering/testing.md) | 取消、错误处理、脚本化测试与测试边界 |
+| [参考项目](./references/index.md) | Pi、Letta Code、OpenClaw、Hermes 等，以及 Rill 实际借鉴的部分 |
+| [开发日志](./journal/phase-1-step-3.md) | Phase 1 已完成步骤、验证记录和历史教训 |
+| [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数与终端输出格式 |
 
 :::info 当前进度
-第一步已经实现一个不依赖 Pi CLI 的单次模型请求终端。独立 Agent Loop、工具执行、多轮会话及上下文压缩仍待实现。旧版 Pi 终端作为对照保留。
+Phase 1 的第 1–3 步已经实现：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）以及显式授权的工作区工具（`read`、`write`、`edit`、`bash`）。不再需要旧的 Pi CLI 和记忆实验。
+
+第 4–6 步尚未实现：会话持久化与恢复、上下文组装与压缩、完整的 Harness 验收。当前每次调用都是一个全新回合，进程结束后不保留会话。
 :::
 
-手册对应的源码版本：[`9803ab1`](https://github.com/carterwayneskhizeine/rill-agent/tree/9803ab1184b2205469f138d79996aabd6e795664)。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。
+手册对应的源码版本：[`a512927`](https://github.com/carterwayneskhizeine/rill-agent/tree/a512927dcf3622cf57991b6086e965951d3e887a)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 28 个测试全部通过（含 Bubblewrap 沙箱测试）。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。

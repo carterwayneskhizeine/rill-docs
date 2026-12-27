@@ -2,7 +2,7 @@
 title: 如何验证当前实现
 ---
 
-源码基线：[`65d732a`](https://github.com/carterwayneskhizeine/rill-agent/tree/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2)。
+源码基线：[`d26e8d8`](https://github.com/carterwayneskhizeine/rill-agent/tree/d26e8d8625b986fa57247e63ef4103936109af19)。
 
 在 Rill 仓库执行：
 
@@ -12,24 +12,28 @@ npm run typecheck
 npm test
 ```
 
-`npm test` 运行八组测试文件：
+`npm test` 运行十二组测试文件：
 
 ```text
 tests/model.test.ts
 tests/session.test.ts
 tests/chat.test.ts
 tests/chat-work.test.ts
+tests/chat-resources.test.ts
 tests/interface.test.ts
 tests/execute.test.ts
+tests/mcp.test.ts
+tests/resources-cli.test.ts
+tests/resources.test.ts
 packages/agent/test/agent-loop.test.ts
 packages/tools/test/tools.test.ts
 ```
 
-2026-12-27 在 Linux、Node 26.15.1、存在 tmux 和 `/usr/bin/bwrap` 的环境中，`npm run typecheck` 通过，`npm test` 运行 75 个测试，全部通过，0 跳过，0 失败；`bash scripts/check` 检查 322 个链接通过，`git diff --check` 通过。没有 tmux 或 Bubblewrap 的环境会跳过相应测试；测试仍然会运行，但无法证明交互终端或 `bash` 沙箱在该环境可用。`tests/chat.live.ts` 不在 `npm test` 中，需要真实密钥时显式运行。
+2026-12-27 在 Linux、Node 26.15.1、tmux 3.6、`/usr/bin/bwrap` 和 `strace` 6.19 的环境中，针对提交 `d26e8d8` 的干净副本运行验证：`npm run typecheck` 通过，`npm test` 运行 104 个测试，全部通过，0 跳过，0 失败；`bash scripts/check` 检查 345 个链接通过，`git diff --check` 通过。没有 tmux 或 Bubblewrap 的环境会跳过相应测试；测试仍然会运行，但无法证明交互终端或 `bash` 沙箱在该环境可用。各个 `*.live.ts` 都不在 `npm test` 中，需要真实密钥时显式运行，详见第 11 节。
 
 ## 1. 终端与适配器测试：`tests/model.test.ts`
 
-这一组测试有 22 个（包含参数化场景），用独立子进程运行真实的 [./rill](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/rill) 启动器：
+这一组测试有 22 个（包含参数化场景），用独立子进程运行真实的 [./rill](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/rill) 启动器：
 
 - 在临时目录创建假的 `HOME` 和 `PATH`，只放入 Node 链接，避免找到真实的 Pi 或系统工具；
 - 通过 `NODE_OPTIONS=--import=.../tests/model-fetch.ts` 注入脚本化 `fetch`，不访问网络；
@@ -84,11 +88,11 @@ packages/tools/test/tools.test.ts
 
 `terminal()` 辅助函数的 `checkBudget()` 会读取捕获的请求，独立估算线路上的 `messages` 与 `tools` 声明，并断言 `input + maxTokens <= window`，验证 Rill 的预算不仅约束了消息估算，也把实际工具声明和输出预留纳入窗口。
 
-这些测试不需要真实模型或真实 API Key，验证了会话目录、锁、投影历史、压缩切点、失败回滚、“不继承旧指令与旧授权”等边界。
+这些测试不需要真实模型或真实 API Key，验证了会话目录、锁、投影历史、压缩切点、失败回滚、“不继承旧指令与旧授权”等边界。项目指令、Skills 和 MCP 在恢复时的行为分别由第 5、6、8 节的测试补充。
 
 ## 3. 交互式终端测试：`tests/chat.test.ts`
 
-这一组测试有 5 个，使用 [tests/chat-pty.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/chat-pty.ts#L15-L106) 在临时目录启动 tmux 服务器，外层 bash 记录命令前后的 `stty -g`，再从其他工作目录用绝对路径调用 `./rill chat --workspace ...`。脚本化网络来自 [tests/chat-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/chat-fetch.ts#L1-L156)，它会记录每次请求的模型、消息、工具名、`session` 头，并区分 `turn`、`suggestion` 和 `summary` 请求。
+这一组测试有 5 个，使用 [tests/chat-pty.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/chat-pty.ts#L15-L106) 在临时目录启动 tmux 服务器，外层 bash 记录命令前后的 `stty -g`，再从其他工作目录用绝对路径调用 `./rill chat --workspace ...`。脚本化网络来自 [tests/chat-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/chat-fetch.ts#L1-L156)，它会记录每次请求的模型、消息、工具名、`session` 头，并区分 `turn`、`suggestion` 和 `summary` 请求。
 
 覆盖场景：
 
@@ -98,20 +102,46 @@ packages/tools/test/tools.test.ts
 - 恢复会话不继承写入授权、历史工具被拒绝、读取失败、供应商错误脱敏、Esc/Ctrl+C 取消不重放写入、另一个进程持锁时提示忙碌并在之后重载历史、另一个进程切换提供方后要求 `/resume`；
 - SIGTERM 和未捕获异常后终端模式恢复、没有遗留 `.lock` 文件，错误输出不含内部异常细节。
 
+这些场景用 `/exit` 结束聊天；空闲状态按键盘 `Ctrl+C` 只显示提示并保持聊天打开，已有专门的 tmux 场景检查这一点。
+
 ## 4. 界面与建议测试：`tests/chat-work.test.ts`
 
 这一组测试有 9 个，同样通过 tmux 伪终端从真实入口运行，覆盖 Phase 2 第二步：
 
 - 宽屏与 34 列窄屏启动画面、真实版本号、`NO_COLOR` 纯文本、中文输入、状态栏内容和 `~` 路径缩写；
 - git 分支、detached HEAD、启动授权、允许命令列表、工具列表和不同模型的推理档位；`/model` 切换供应商需要确认且不产生额外请求；
-- 压缩后、`/new` 后和恢复后的上下文百分比与上一回合指标；
+- 压缩后、`/new` 后和恢复后的上下文百分比与上一回合指标；空态 `Ctrl+C` 保持聊天打开并提示使用 `/exit`；
 - 建议消息出现、请求只含最近用户与助手文本且 `tools: []`、`Tab` 只填编辑器不发送、输入和选择框让位、斜杠命令补全、`/suggestions on/off/status`；
 - 建议失败、超时、工具式回答、终端转义字符、超长和过期结果保持静默、不修改文件；新回合、`/new` 或 `/model` 后迟到结果被丢弃；
 - 授权编辑文件并运行精确命令，独立 Node 进程重新验证文件；不带授权的新进程恢复后拒绝写入和 Bash；失败检查显示退出码、拒绝显示 `Denied`、写入后供应商失败或取消不重放。
 
-## 5. 共享入口与界面单元测试：`tests/execute.test.ts`、`tests/interface.test.ts`
+## 5. 聊天中的项目指令与 Skills 测试：`tests/chat-resources.test.ts`
 
-[`tests/execute.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/execute.test.ts#L11-L87) 有 1 个测试，使用 `executeTurn()` 和一个模拟适配器检查事件顺序：
+这一组测试有 6 个 tmux 场景，使用 [tests/resources-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/resources-fetch.ts#L1-L131) 记录发往供应商的请求体，在临时工作区创建 `AGENTS.md`、项目 Skills 和用户 Skill：
+
+- 状态栏显示 `Project instructions: AGENTS.md loaded (...)` 和 `Skills: 3`；`/skills` 列出作用域、路径、描述和诊断，`/skill NAME` 手动选择并显示在状态栏，随后编辑规则会重新读取，`/new` 或恢复会话会清除或刷新选择；
+- 模型自动调用 `skill` 工具时工具行显示 Skill 名称与来源，恢复会话时重放已保存的工具详情，但普通回合不把旧 Skill 正文放进请求；
+- 未传 `--trust-project` 时提示项目指令未加载且不提供项目 Skills；
+- 手动选择 Skill 的回合被取消后，不保留该 Skill 或额外权限，也不写入会话；
+- 压缩时当前项目指令和选中的 Skill 正文只出现在当前系统提示词来源中，不写入保存的回合历史或摘要请求；
+- 选中的 Skill 正文过长导致上下文预算无法容纳时，界面显示预算错误，不向供应商发起请求。
+
+## 6. 本地 MCP 测试：`tests/mcp.test.ts`
+
+这一组测试有 8 个（含 1 个 tmux 场景），通过 [tests/mcp-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/mcp-server.ts) 和 [tests/mcp-fixture.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/mcp-fixture.ts) 启动真实 stdio MCP 服务器，服务器使用开发依赖 `@modelcontextprotocol/sdk`；模型请求仍由 `resources-fetch.ts` 脚本化：
+
+- `readMcpConfig()` 与 CLI 校验：路径相对、缺少 `allowedTools`、`*`、多个服务器、远程 URL、相对命令/`cwd`、非法环境变量、重复工具或越界 `timeout` 都以退出码 2 拒绝，不创建服务器进程；
+- 分页发现与工具过滤：只暴露 `allowedTools` 中的精确工具并生成 `mcp__demo__...` 别名；`cwd` 固定为 `/`，子进程环境只有固定 `PATH`、`LANG` 加字面 `FIXTURE`；恢复会话时不传 `--mcp-config`，请求工具列表只有 `echo`，历史中的 MCP 调用被拒绝；
+- 不可用工具名、参数不合法或参数超过 16 KiB 时在派发前被阻断，服务器没有收到调用记录；
+- 缺失命令、无状态协议、分页/工具数超限、重复工具、未知 Schema 关键字、`taskSupport: "required"`、过大声明等错误路径按失败关闭处理；
+- 超长输出被限制在约 20 KiB 内、错误结果作为工具数据返回、非文本块被省略、图片/资源链接不泄露隐藏内容；
+- MCP 工具声明和工具结果都计入输入预算：窗口过小时发不出请求，足够窗口时可以完成调用；
+- 超时、协议错误、取消或完成副作用后连接丢失都返回 `Outcome unknown`，回合以错误结束且不重试；恢复时不重放调用，服务器进程已退出；
+- tmux 场景检查状态栏 `MCP: ...`、`/mcp` 输出、工具行标签、取消、恢复和切换会话。
+
+## 7. 共享入口与界面单元测试：`tests/execute.test.ts`、`tests/interface.test.ts`
+
+[`tests/execute.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/execute.test.ts#L11-L87) 有 1 个测试，使用 `executeTurn()` 和一个模拟适配器检查事件顺序：
 
 ```text
 start, text, usage, reply_end, tool(checking/running/ok), text, usage, reply_end, finish
@@ -119,7 +149,7 @@ start, text, usage, reply_end, tool(checking/running/ok), text, usage, reply_end
 
 它还确认收到 `finish` 时立即读取保存会话可以看到模型、累计用量、用户/助手/工具结果消息和脱敏后的结果内容。
 
-[`tests/interface.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/interface.test.ts#L22-L238) 有 7 个测试，覆盖：
+[`tests/interface.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/interface.test.ts#L22-L238) 有 7 个测试，覆盖：
 
 - 品牌宽/窄/紧凑模式、真实版本号格式 `YY.MMDD.N` 和颜色开关；
 - 状态栏路径缩写、权限摘要、推理摘要、只在可信条件下显示的速度、`unknown` 上下文、窄宽度换行；
@@ -128,16 +158,39 @@ start, text, usage, reply_end, tool(checking/running/ok), text, usage, reply_end
 - 使用模拟适配器验证建议请求的输出上限、独立会话 ID、ANSI 清洗，以及错误、超长、工具调用、长度截断、重复、超时和取消时保持静默；
 - git 分支、detached HEAD 和非 git 目录的行为。
 
-## 6. Agent Loop 测试：`packages/agent/test/agent-loop.test.ts`
+## 8. 项目指令与 Skills 测试：`tests/resources.test.ts`、`tests/resources-cli.test.ts`
 
-这一组测试有 7 个，直接导入 `@earendil-works/pi-agent-core` 的公开 `agentLoop` 和 Rill 的 `runTurn`，不经过真实模型：
+[`tests/resources.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/resources.test.ts#L57-L379) 有 6 个进程内单元测试，在临时目录中直接验证：
 
-- 前三个测试适配自 Pi 的对应测试（保留 [MIT 许可](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/LICENSE)）：工具调用会被执行、生成带 `toolCallId` 的工具结果、`afterToolCall` 可以覆盖工具结果中的 `usage`；`stopReason: "length"` 的助手消息不会执行其中的工具调用，而是让模型有机会重发完整调用；顺序批次执行到一半时取消，第一个工具被执行并报错，批次中剩余调用不会执行，但每个调用都会得到 `Operation aborted` 的结果消息和对应的 `tool_execution_start`/`tool_execution_end` 事件。
-- 最后一组参数化测试有 4 个场景，使用真实 `runTurn`，分别模拟取消、重复 ID 和超过预算等：取消时只执行第一个工具，其余调用得到 `blocked`；重复 ID 和超预算时一个工具都不执行；错误输出不包含工具抛出的私有文本。测试同时通过 `onMessage` 检查保存的消息：取消场景保存 user、assistant 和三个配对的 toolResult，重复 ID/超预算场景只保存 user 消息。
+- 项目指令只在信任时加载，编辑后重新读取，`AGENTS.md` 优先于 `CLAUDE.md`，32 KiB 截断与链接/硬链接/NUL/非法 UTF-8 拒绝；
+- Skill 发现的作用域顺序（项目需要信任、`RILL_SKILLS_DIRS` 绝对路径、用户目录）、重名碰撞先到先得、损坏条目和额外目录的诊断；
+- Skill 正文、资源文件、目录元数据、工具执行、重复加载、集合大小、资源列表和过期文件校验；
+- 发现上限：正文大小、100 个 Skill、约 16 KiB 目录、资源列表限制和 32 KiB 资源；
+- 被替换的祖先目录不能诱导 Skill 读取逃出允许目录，验证逐段 `O_NOFOLLOW` 遍历；
+- 复用 Pi `parseFrontmatter()` 时仍要求 `name`、`description` 为显式字符串，不能依赖类型宽松转换。
 
-## 7. 工作区工具测试：`packages/tools/test/tools.test.ts`
+[`tests/resources-cli.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/resources-cli.test.ts#L103-L466) 有 9 个 CLI 场景，启动真实 `./rill model`，用临时 `HOME`/工作区、`resources-fetch.ts` 和部分 `strace` 断言：
 
-这一组测试有 11 个，在真实临时目录和真实子进程中验证文件与命令工具：
+- 不传 `--trust-project` 不加载项目指令，编辑后重新加载，恢复会话使用当前规则而不是旧规则；
+- 只有请求的 Skill 正文和资源按需进入请求；Skill 文件被删除、修改或尝试路径逃逸时在请求前拒绝；
+- 项目指令和 Skill 要求增加权限或工具不会改变本轮权限；
+- 压缩历史时当前指令和选中的 Skill 正文不写入保存回合；
+- 上下文预算会计入项目指令和未选中的长 Skill 目录；
+- 选中的 Skill 生效，取消的回合不保留该 Skill，下一次仍使用当前规则；
+- 用 `strace` 确认没有访问 `~/.pi` 或启动 Pi CLI；
+- 压缩摘要请求不包含更早回合的 Skill 正文或资源结果；
+- 一次发现加一次正文加载加一次资源读取只打开 `SKILL.md` 三次。
+
+## 9. Agent Loop 测试：`packages/agent/test/agent-loop.test.ts`
+
+这一组测试有 6 个，直接导入 `@earendil-works/pi-agent-core` 的公开 `agentLoop` 和 Rill 的 `runTurn`，不经过真实模型：
+
+- 前三个测试适配自 Pi 的对应测试（保留 [MIT 许可](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/LICENSE)）：工具调用会被执行、生成带 `toolCallId` 的工具结果、`afterToolCall` 可以覆盖工具结果中的 `usage`；`stopReason: "length"` 的助手消息不会执行其中的工具调用，而是让模型有机会重发完整调用；顺序批次执行到一半时取消，第一个工具被执行并报错，批次中剩余调用不会执行，但每个调用都会得到 `Operation aborted` 的结果消息和对应的 `tool_execution_start`/`tool_execution_end` 事件。
+- 最后一组参数化测试有 3 个场景（取消、重复 ID、超过预算），使用真实 `runTurn`：取消时只执行第一个工具，其余调用得到 `blocked`；重复 ID 和超预算时一个工具都不执行；错误输出不包含工具抛出的私有文本。测试同时通过 `onMessage` 检查保存的消息：取消场景保存 user、assistant 和三个配对的 toolResult，重复 ID/超预算场景只保存 user 消息。
+
+## 10. 工作区工具测试：`packages/tools/test/tools.test.ts`
+
+这一组测试有 12 个，在真实临时目录和真实子进程中验证文件与命令工具：
 
 - `write` 自动创建父目录；`read` 正确处理 `offset`、`limit`、2,000 行截断和超过首行字节限制的错误；
 - 无效文本（含 NUL）或已取消的 `write` 不会创建父目录；
@@ -147,33 +200,34 @@ start, text, usage, reply_end, tool(checking/running/ok), text, usage, reply_end
 - 超时和取消会终止子进程，即使后台进程仍占用管道；
 - `read` 即使只请求前几行，也会拒绝选中范围之外的二进制字节和非法 UTF-8；
 - 原子替换不会影响已经打开旧文件的读者，替换后的新打开者看到新内容；
-- 并发修改写入或编辑期间的目标文件时，Rill 报 `File changed`，保留独立写入的新内容，并清理临时文件。
+- 参数化的 `write` 和 `edit` 并发修改测试验证 Rill 报 `File changed`，保留独立写入的新内容并清理临时文件。
 
 沙箱测试使用 `skip: !existsSync("/usr/bin/bwrap")` 条件跳过。
 
-## 8. 真实模型测试：`tests/chat.live.ts`
+## 11. 真实模型测试：`tests/*.live.ts`
 
-`tests/chat.live.ts` 不在默认 `npm test` 中。设置 `OPENCODE_GO_API_KEY` 后可显式运行：
+以下测试都不在默认 `npm test` 中，都需要 `OPENCODE_GO_API_KEY`，使用 `opencode-go/deepseek-v4.1-flash`、临时合成工作区、临时 `HOME`、真实 tmux 或 `./rill` 进程，并在系统有 `strace` 时检查没有访问 Pi 配置或可执行文件：
 
 ```bash
 cd /root/Code/rill-agent
 OPENCODE_GO_API_KEY=... node --test tests/chat.live.ts
+OPENCODE_GO_API_KEY=... node --test tests/resources.live.ts
+OPENCODE_GO_API_KEY=... node --test tests/mcp.live.ts
 ```
 
-两个实时测试都使用临时合成工作区、临时 `HOME`、真实 tmux 终端和 `opencode-go/deepseek-v4.1-flash`；系统有 `strace` 时会跟踪文件访问，检查是否访问 Pi 配置文件或可执行文件。
+- [tests/chat.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/chat.live.ts#L33-L263) 有 2 个测试：一份回忆测试创建两份合成 Markdown 记录，读取、删除后在重启前后追问其中的值；一份工作区与建议测试在 `--allow-write --allow-bash 'node check.mjs'` 下让模型把 `sample.txt` 从 blue 改为 green 并运行检查，按 `Tab` 接受建议但不发送，再关闭建议追问、退出，在不带授权的新进程中恢复并再次请求写入和 Bash，确认文件保持 green 且新增文件不存在。实测记录见 [Phase 2 第二步日志](../journal/phase-2-step-2.md#验证记录)。
+- [tests/resources.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/resources.live.ts#L32-L207) 有 1 个测试，覆盖项目规则、自动选择 Skill、读取 `references/format.md`、编辑文件、规则编辑后重载和无写授权恢复；验证初始请求不含 Skill 正文，且没有访问 `~/.pi`、诱饵 Skill、真实家目录私人目录或 Pi 可执行文件。2026-12-27 的实测为 7 次模型请求、5 次工具调用、13,074 token，记录见 [Phase 2 第三步日志](../journal/phase-2-step-3.md#验证记录)。
+- [tests/mcp.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/mcp.live.ts#L11-L66) 有 1 个测试，使用合成 MCP 服务器和 ledger：查询并记录回执、启动被中断的 `wait` 调用、确认 `Outcome unknown` 和服务器进程退出，再在无 MCP 授权恢复后回答之前回执而不重放动作。2026-12-27 的实测为 5 次供应商请求、1 条合成 ledger 记录，记录见 [Phase 2 第四步日志](../journal/phase-2-step-4.md#验证记录)。
 
-- 回忆测试创建两份合成 Markdown 记录，读取、删除后在重启前后追问其中的值；
-- 工作区与建议测试用 `--allow-write --allow-bash 'node check.mjs'` 启动，让模型把 `sample.txt` 从 blue 改为 green 并运行检查；按 `Tab` 接受建议但不发送，再关闭建议追问、退出，在不带授权的新进程中恢复并再次请求写入和 Bash，确认文件保持 green 且新增文件不存在。
+这些实时测试只覆盖一个供应商、一个模型、Linux 终端和合成文件/服务器，不代表所有真实服务器或生产工具。
 
-2026-12-27 在 `674e4ed`/`65d732a` 状态的实测结果和用量见 [Phase 2 第二步日志](../journal/phase-2-step-2.md#验证记录)。这些测试只覆盖一个供应商、一个 Linux 终端和合成文件。
+## 12. 测试不能证明什么
 
-## 9. 测试不能证明什么
-
-- **真实供应商行为。** 脚本化 `fetch` 测试能确定地验证请求格式、配对和失败路径，但不能证明某个真实供应商的流格式、错误码、用量或模型行为。真实模型验收单独记录在 [Phase 1 Harness 验收](./harness-acceptance.md)（基线 `12a61d9`，27 个回合）和 [Phase 2 第二步日志](../journal/phase-2-step-2.md)（两次 OpenCode Go 实测）；它们仍只代表对应端点、模型、小型合成文件和该 Linux 环境，不能证明其他供应商、其他终端模拟器、真实故障注入、交互式中文输入法组合或全窗口压力。
-- **其他平台与内核配置。** 工作区工具在非 Linux 上会主动报错；其他 Linux 发行版的内核命名空间策略、Bubblewrap 版本或挂载权限可能不同。会话测试使用本地临时目录和 `proper-lockfile`，不能证明真实多进程竞争、断电或文件系统故障下的行为。交互测试使用 tmux 的伪终端，不能替代真实桌面终端或 SSH 会话中的所有行为。
-- **所有可能的恶意输入。** 沙箱测试覆盖了环境变量清除、只读挂载、网络隔离参数和输出限制，但不能替代对宿主机安全配置、Bubblewrap 版本或具体内核的审计。并发修改测试也说明检查与 `rename` 之间仍有无法锁住的窗口；建议消息对模型输出的清洗只针对终端控制序列和长度，不等于内容审核。
-- **本次离线验证记录。** 当前提交 `65d732a` 有 75 个测试。本次文档更新运行了 `npm run typecheck`、`npm test`（75 个通过，无跳过）、`bash scripts/check`（322 个链接）和 `git diff --check`；没有发起付费模型请求，也没有运行 `tests/chat.live.ts`。真实模型结果引用仓库中的验收报告和开发日志，而不是本次文档构建产生的数据。
-- **事故记录不等于可重复验证。** [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/postmortem/002-optional-tool-arguments.md) 记录了第一次真实回合失败和修复后的第二次真实回合成功，但原始模型参数没有被保存；现在的回归测试验证的是发往供应商的工具声明和 Rill 的本地校验一致。[事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/postmortem/003-historical-tool-permission.md) 记录模型把历史写入误当当前权限；`staleWrite` 和聊天相关回归测试固定了工具列表、配对拒绝和独立文件修改，但不能保证真实模型会用正确措辞解释拒绝。
+- **真实供应商行为。** 脚本化 `fetch` 测试能确定地验证请求格式、配对和失败路径，但不能证明某个真实供应商的流格式、错误码、用量或模型行为。真实模型验收单独记录在 [Phase 1 Harness 验收](./harness-acceptance.md)、[Phase 2 第二步日志](../journal/phase-2-step-2.md)（OpenCode Go 聊天与建议）、[第三步日志](../journal/phase-2-step-3.md)（项目指令与 Skill）和 [第四步日志](../journal/phase-2-step-4.md)（本地 MCP）；它们仍只代表对应端点、模型、小型合成 fixture 和该 Linux 环境，不能证明其他供应商、其他终端模拟器、真实故障注入或全窗口压力。
+- **其他平台与内核配置。** 工作区工具在非 Linux 上会主动报错；其他 Linux 发行版的内核命名空间策略、Bubblewrap 版本或挂载权限可能不同。会话测试使用本地临时目录和 `proper-lockfile`，不能证明真实多进程竞争、断电或文件系统故障下的行为。交互测试使用 tmux 的伪终端，不能替代真实桌面终端或 SSH 会话中的所有行为。MCP 测试使用本地 stdio 测试服务器，不证明任何远程传输、真实第三方服务器或跨主机行为。
+- **所有可能的恶意输入。** 资源测试覆盖了固定根描述符、逐段 `O_NOFOLLOW`、硬链接、逃逸和大小限制，但不能替代对具体内核、文件系统或完整攻击面的安全审计。沙箱测试覆盖了环境变量清除、只读挂载、网络隔离参数和输出限制，但不能替代对宿主机安全配置、Bubblewrap 版本或具体内核的审计。MCP 服务器是工作在 Bubblewrap 沙箱之外的受信任本地进程；测试验证的是 Rill 的配置、协议限制和生命周期，而不是服务器自身行为。并发修改测试也说明检查与 `rename` 之间仍有无法锁住的窗口；建议消息对模型输出的清洗只针对终端控制序列和长度，不等于内容审核。
+- **本次离线验证记录。** 当前提交 `d26e8d8` 有 104 个测试。针对该提交的干净副本运行了 `npm run typecheck`、`npm test`（104 个通过，0 跳过）、`bash scripts/check`（345 个链接）和 `git diff --check`；没有发起付费模型请求，也没有运行 `tests/chat.live.ts`、`tests/resources.live.ts` 或 `tests/mcp.live.ts`。真实模型结果引用仓库中的验收报告和开发日志，而不是本次文档构建产生的数据。
+- **事故记录不等于可重复验证。** [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/postmortem/002-optional-tool-arguments.md) 记录了第一次真实回合失败和修复后的第二次真实回合成功，但原始模型参数没有被保存；现在的回归测试验证的是发往供应商的工具声明和 Rill 的本地校验一致。[事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/postmortem/003-historical-tool-permission.md) 记录模型把历史写入误当当前权限；`staleWrite` 和聊天相关回归测试固定了工具列表、配对拒绝和独立文件修改，但不能保证真实模型会用正确措辞解释拒绝。[事故 004](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/postmortem/004-skill-history-and-paths.md) 记录了旧 Skill 结果跨回合泄漏和祖先目录被替换的路径逃逸；回归测试验证了投影、配对和逐段目录打开，但仍不能覆盖所有文件系统竞态。
 
 测试能检查确定性的程序行为，但不能替代真实工作区里的独立验证。不要仅凭模型回复、页面文字或测试文件名声称测试通过。
 

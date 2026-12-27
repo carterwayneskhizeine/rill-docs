@@ -2,22 +2,22 @@
 title: 建议下一条消息如何生成
 ---
 
-源码基线：[`65d732a`](https://github.com/carterwayneskhizeine/rill-agent/tree/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2)。
+源码基线：[`d26e8d8`](https://github.com/carterwayneskhizeine/rill-agent/tree/d26e8d8625b986fa57247e63ef4103936109af19)。
 
 在交互式终端里，模型回答结束后，Rill 可以用同一个模型再做一次**受限的小请求**，猜一条用户可能接下来要发的消息，显示在空编辑器里等待按 `Tab` 接受。它不是新的 Agent Loop，也不是会话历史的一部分：它只读最近几轮的用户和助手文本，不携带工具或系统提示，结果不自动发送，也不会被写进保存的会话。
 
-实现分布在两个模块：[packages/agent/src/suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/suggestion.ts) 负责构造请求、限制长度、清洗答案；[packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat.ts#L205-L235) 和 [chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat-view.ts#L53-L104) 负责触发时机、作用域失效和显示。
+实现分布在两个模块：[packages/agent/src/suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/suggestion.ts) 负责构造请求、限制长度、清洗答案；[packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/chat.ts#L244-L274) 和 [chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/chat-view.ts#L58-L109) 负责触发时机、作用域失效和显示。
 
 ## 1. 什么时候发起
 
-建议默认开启，可以用启动参数 `--no-suggestions` 或命令 `/suggestions off` 关闭。触发条件都集中在一个地方：`chat()` 的 `send()` 在收到 `finish` 事件时（[chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat.ts#L262-L288)）：
+建议默认开启，可以用启动参数 `--no-suggestions` 或命令 `/suggestions off` 关闭。触发条件都集中在一个地方：`chat()` 的 `send()` 在收到 `finish` 事件时（[chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/chat.ts#L308-L334)）：
 
 1. `event.report.reason === "stop"`：正常结束。失败、取消或被拒绝的回合不生成建议；
 2. `suggestionsEnabled` 为真；
 3. `event.session` 存在，也就是本轮确实写入了用户消息并保存了结果；
 4. 回合没有失败或被拒绝的工具。`runTurn()` 在存在非 `ok` 工具结果时会把最终 `reason` 变成 `error`，因此这里只看 `stop` 就够了。
 
-满足条件后，`finish` 把 `{ sessionId, turnId, model, messages }` 存进 `suggestionSeed`。真正的启动发生在 `perform()` 的 `finally` 中（[chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat.ts#L128-L143)）：
+满足条件后，`finish` 把 `{ sessionId, turnId, model, messages }` 存进 `suggestionSeed`。真正的启动发生在 `perform()` 的 `finally` 中（[chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/chat.ts#L165-L180)）：
 
 - `executeTurn()` 已经返回，会话锁在 `execute()` 的 `finally` 中释放；
 - 编辑器已经恢复可输入状态；
@@ -51,7 +51,7 @@ sequenceDiagram
 
 ## 2. 构造输入：`suggestionPrompt()`
 
-`suggestionPrompt()`（[suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/suggestion.ts#L68-L88)）只保留对话中的文本，并逐层裁剪：
+`suggestionPrompt()`（[suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/suggestion.ts#L68-L88)）只保留对话中的文本，并逐层裁剪：
 
 - `recentTurns()` 遍历消息，只认 `user` 和 `assistant` 两种角色，每轮由用户文本和随后的助手文本组成；`toolResult`、工具调用参数和其他角色直接忽略。
 - 最多取最近 3 轮（`recentTurnLimit`）。
@@ -60,11 +60,11 @@ sequenceDiagram
 - 再用 `pi-ai/utils/estimate` 的 `estimateTextTokens()` 估算完整提示词，要求不超过 1,800 token（`SUGGESTION_MAX_INPUT_TOKENS`）。超出时继续丢弃更早的轮次；只剩一轮仍超限时，按每 token 约 3.5 字符估算可用空间，从末尾截断对话文本。
 - 提示词由一段固定英文指令和 `Conversation:` 记录组成。指令要求用与用户最新消息相同的语言，只写一条简洁、具体、自然的下一句，最多 120 字符、单行，不加引号、标签或 Markdown；没有明确下一步时返回空答案，不调用工具。
 
-这些限制保证建议请求只看到近期对话的文字摘要，不会把工具输出、文件内容或系统提示再次发送给供应商。它仍然会把所选用户和助手消息发给当前模型供应商，因此输入限制是隐私边界的一部分。
+这些限制保证建议请求只看到近期对话的文字摘要，不会把工具输出、文件内容、项目指令、Skill 正文或系统提示再次发送给供应商。它仍然会把所选用户和助手消息发给当前模型供应商，因此输入限制是隐私边界的一部分。
 
 ## 3. 一次受限的模型调用：`suggestNextMessage()`
 
-`suggestNextMessage()`（[suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/suggestion.ts#L122-L167)）通过已有的 `ModelAdapter` 打开连接，不新建适配器，也不切换供应商：
+`suggestNextMessage()`（[suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/suggestion.ts#L122-L167)）通过已有的 `ModelAdapter` 打开连接，不新建适配器，也不切换供应商：
 
 | 约束 | 实际值或行为 |
 |---|---|
@@ -81,7 +81,7 @@ sequenceDiagram
 
 ## 4. 清洗与接受
 
-模型返回的文本还要通过 `sanitizeSuggestion()`（[suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/suggestion.ts#L94-L103)）：
+模型返回的文本还要通过 `sanitizeSuggestion()`（[suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/suggestion.ts#L94-L103)）：
 
 1. 删除 OSC、CSI、字符集切换等常见 ANSI 控制序列；
 2. 把其余控制字符替换为空格并合并连续空白；
@@ -130,18 +130,18 @@ cd /root/Code/rill-agent
 node --test --test-name-pattern='suggestion|Suggestions' tests/interface.test.ts tests/chat-work.test.ts
 ```
 
-- [tests/interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/interface.test.ts#L99-L217) 用模拟适配器检查输入裁剪、输出上限 1,024、独立会话 ID、ANSI 清洗、超长/重复/工具调用/错误/超时/取消的静默行为。
-- [tests/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/chat-work.test.ts#L191-L380) 在真实 tmux 终端里检查 `Tab` 只填充不发送、输入和选择框让位、关闭开关、超时、失败、工具式回答和迟到结果。
-- [tests/chat-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/chat-fetch.ts#L85-L107) 用 `suggestionMode` 文件控制脚本化响应（默认、`error`、`hang`、`late`、`tool`、`garbage`、`long`、`custom`），并检查所有建议请求的 `tools` 为空。
+- [tests/interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/interface.test.ts#L99-L217) 用模拟适配器检查输入裁剪、输出上限 1,024、独立会话 ID、ANSI 清洗、超长/重复/工具调用/错误/超时/取消的静默行为。
+- [tests/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/chat-work.test.ts#L191-L380) 在真实 tmux 终端里检查 `Tab` 只填充不发送、输入和选择框让位、关闭开关、超时、失败、工具式回答和迟到结果。
+- [tests/chat-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/chat-fetch.ts#L85-L107) 用 `suggestionMode` 文件控制脚本化响应（默认、`error`、`hang`、`late`、`tool`、`garbage`、`long`、`custom`），并检查所有建议请求的 `tools` 为空。
 
 自己动手：在一次性工作区启动 `./rill chat --workspace "$demo"`，发送一条会触发正常回答的消息，观察建议出现后按 `Tab`、修改文字、再清空编辑器；然后用 `/suggestions status` 查看独立用量，并对比发送建议前后的会话 JSONL，确认只有你真正发送的文本被保存。
 
 ## 8. 自己阅读与思考
 
-- [suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/suggestion.ts#L7-L167)：从常量、`recentTurns()`、`suggestionPrompt()`、`sanitizeSuggestion()` 读到 `suggestNextMessage()`，对照每一条上限的来源。
-- [chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat.ts#L102-L235)：看 `invalidateSuggestion()`、`perform()`、`startSuggestion()` 和作用域检查如何配合。
-- [chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat-view.ts#L53-L104)：看 `ComposerEditor` 如何在空编辑器上叠加建议显示，同时不改变 `Editor` 原有的输入和补全逻辑。
-- [interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/interface.test.ts#L122-L217)：看模拟适配器怎样覆盖成功、错误、挂起、超长、重复和工具调用响应。
+- [suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/agent/src/suggestion.ts#L7-L167)：从常量、`recentTurns()`、`suggestionPrompt()`、`sanitizeSuggestion()` 读到 `suggestNextMessage()`，对照每一条上限的来源。
+- [chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/chat.ts#L139-L274)：看 `invalidateSuggestion()`、`perform()`、`startSuggestion()` 和作用域检查如何配合。
+- [chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/packages/cli/src/chat-view.ts#L58-L109)：看 `ComposerEditor` 如何在空编辑器上叠加建议显示，同时不改变 `Editor` 原有的输入和补全逻辑。
+- [interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/d26e8d8625b986fa57247e63ef4103936109af19/tests/interface.test.ts#L122-L217)：看模拟适配器怎样覆盖成功、错误、挂起、超长、重复和工具调用响应。
 
 思考题：
 

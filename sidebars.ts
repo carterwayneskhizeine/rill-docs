@@ -14,6 +14,8 @@ const sidebars: SidebarsConfig = {
       'walkthrough/context-compaction',
       'walkthrough/interactive-chat',
       'walkthrough/suggestions',
+      'walkthrough/project-instructions-and-skills',
+      'walkthrough/mcp-tools',
     ]},
     {type: 'category', label: '工程实践', items: ['engineering/testing', 'engineering/harness-acceptance']},
     {type: 'category', label: '参考项目', items: ['references/index', 'references/earendil-works', 'references/minimax-code']},
@@ -26,6 +28,8 @@ const sidebars: SidebarsConfig = {
       'journal/phase-1-step-6',
       'journal/phase-2-step-1',
       'journal/phase-2-step-2',
+      'journal/phase-2-step-3',
+      'journal/phase-2-step-4',
     ]},
     {type: 'category', label: 'API 参考', items: [
       'api/model-adapter',

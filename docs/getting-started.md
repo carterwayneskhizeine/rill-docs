@@ -30,7 +30,7 @@ echo 'Reply with exactly RILL_OK.' | ./rill model --model zai-coding-cn/glm-5.3-
 
 模型回复的文本流式写入 stdout，回合统计 JSON 写入 stderr。按 Ctrl+C 取消当前回合，退出码为 130。只有在正常结束且没有失败或被阻止的工具时，退出码才是 0；参数、模型或工作区无效时退出码为 2。流式文本是暂定内容：模型可能把历史里出现过的工具误当成当前权限，或在被阻止前已经输出文字；最终结果以退出码、stderr JSON 和实际文件为准，详见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)。
 
-可以用 `RILL_SYSTEM_PROMPT` 为本次回合提供可信的系统指令。它作为 `system` 消息排在用户消息之前，并在工具调用后的下一次请求中继续保留；它不能替模型获得工具权限。
+可以用 `RILL_SYSTEM_PROMPT` 为本次回合提供可信的系统指令。它作为 `system` 消息排在用户消息之前，并在工具调用后的下一次请求中继续保留；它不能替模型获得工具权限。结合 `--workspace DIR --trust-project` 时，Rill 还会加载工作区根目录的 `AGENTS.md`（不存在时读 `CLAUDE.md`）和 Skills，见下文。
 
 ```bash
 RILL_SYSTEM_PROMPT='Only use the tools that are explicitly authorized. Report verified results.' \
@@ -109,7 +109,7 @@ printf 'color=blue\n' > "$demo/sample.txt"
 ./rill chat --workspace "$demo"
 ```
 
-启动画面显示 Rill 字标、`package.json` 的日期版本（例如 `v26.1227.1`）和快捷键；底部状态栏依次显示工作区路径、git 分支（如有）、权限范围、会话 ID、模型与推理支持、上下文窗口和输入预算剩余百分比、可用工具、上一回合用量与耗时，以及建议开关。默认权限是 `Read-only`，工具为 `echo, read`。输入提示词后按 `Enter` 发送，`Shift+Enter` 或 `Ctrl+J` 换行，空编辑器按 `Up` 回顾之前输入；回合进行中按 `Esc` 或 `Ctrl+C` 取消，空闲时按 `Ctrl+C` 或输入 `/exit` 退出。
+启动画面显示 Rill 字标、`package.json` 的日期版本（例如 `v26.1227.1`）和快捷键；底部状态栏第一行显示工作区路径、git 分支（如有）、权限范围、会话 ID，第二行显示模型与推理支持、上下文窗口和输入预算剩余百分比，第三行显示可用工具、上一回合用量与耗时、建议开关，第四行显示项目指令状态、Skill 数量、MCP 状态和已选 Skill。默认权限是 `Read-only`，工具为 `echo, read`。输入提示词后按 `Enter` 发送，`Shift+Enter` 或 `Ctrl+J` 换行，空编辑器按 `Up` 回顾之前输入；回合进行中按 `Esc` 或 `Ctrl+C` 取消，空闲时按 `Ctrl+C` 只显示提示而不会退出，使用 `/exit` 退出。
 
 会话会自动保存，并以工作区解析后的真实路径作为所在目录。即使从别的目录启动，也能打开该工作区的会话；`--session ID` 可以在启动时恢复某个会话。恢复会话不会恢复之前的写入或 Bash 授权，需要时在本次启动时重新传入：
 
@@ -120,9 +120,54 @@ printf 'color=blue\n' > "$demo/sample.txt"
 
 `--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入。恢复后如果不传这些参数，状态栏会显示 `Read-only`，模型请求历史里的写入工具时会看到 `Denied`，文件不会被修改。
 
-在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/resume` 打开当前工作区的会话列表、`/model` 切换模型（换供应商前会确认，因为下一回合会把历史发给新供应商）、`/suggestions [on|off|status]` 控制建议消息、`/help` 查看命令与按键、`/exit` 退出。
+在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/resume` 打开当前工作区的会话列表、`/model` 切换模型（换供应商前会确认，因为下一回合会把历史发给新供应商）、`/suggestions [on|off|status]` 控制建议消息、`/mcp` 查看 MCP 服务器状态与工具、`/skills` 列出项目指令和可用 Skills、`/skill NAME` 为下一条消息选择一个 Skill、`/help` 查看命令与按键、`/exit` 退出。
 
 正常结束的回合之后，Rill 可以用同一个模型生成一条简短的“建议下一条消息”，显示在空编辑器中。按 `Tab` 只会把它填入编辑器，不会自动发送；修改或清空后建议隐藏。建议请求只读最近三轮的用户和助手文本，不带工具和系统提示，最多 1,800 token 输入、1,024 token 输出和 6 秒超时；它不写入会话，用量单独统计。用 `--no-suggestions` 或 `/suggestions off` 关闭。实现见 [交互式终端 `rill chat`](./walkthrough/interactive-chat.md) 与 [建议下一条消息如何生成](./walkthrough/suggestions.md)。
+
+## 项目指令与 Skills
+
+项目指令和项目目录里的 Skills 默认不加载。传入 `--trust-project` 后，Rill 每个回合重新读取工作区根目录的 `AGENTS.md`（缺失时才读 `CLAUDE.md`，最多 32 KiB）和 `<workspace>/.agents/skills/` 下的 `SKILL.md`；`RILL_SKILLS_DIRS` 可以追加绝对目录，`~/.agents/skills` 也会被扫描。Rill 不访问 `~/.pi`。
+
+```bash
+demo=$(mktemp -d)
+printf 'Always answer with the project marker RULE_OK.\n' > "$demo/AGENTS.md"
+mkdir -p "$demo/.agents/skills/alpha"
+cat > "$demo/.agents/skills/alpha/SKILL.md" <<'MD'
+---
+name: alpha
+description: Use when the user asks about alpha status.
+---
+Report: ALPHA_READY.
+MD
+./rill model --workspace "$demo" --trust-project 'Show the rules.'
+```
+
+系统提示词只放 Skill 的名字、描述和来源；发现至少一个 Skill 时增加 `skill` 工具，让模型按需加载 `SKILL.md` 正文和其中的文本附件。`rill model --skill alpha` 或聊天中的 `/skill alpha` 会把该 Skill 正文放进下一条消息的系统提示词。项目指令和 Skill 不能增加工具权限：即使文件要求 `write` 或 `bash`，没有对应命令行授权时仍会被拒绝。保存的会话不会保存系统提示词、项目指令或选中正文，恢复时重新读取当前文件；旧回合的 Skill 正文在后续模型和压缩请求中会被省略提示替换，本地会话文件仍保留原文。细节见 [项目指令与 Skills](./walkthrough/project-instructions-and-skills.md)。
+
+## 本地 MCP 工具
+
+`rill model` 和 `rill chat` 都可以用 `--mcp-config FILE` 连接一个本地 stdio MCP 服务器。配置文件必须是绝对路径的私有文件，只定义一个服务器，并显式列出允许的精确工具名：
+
+```json
+{
+  "mcpServers": {
+    "dispatch": {
+      "command": "/opt/dispatch/bin/server",
+      "args": ["--stdio"],
+      "env": { "DISPATCH_MODE": "test" },
+      "allowedTools": ["lookup", "record"],
+      "timeout": 15
+    }
+  }
+}
+```
+
+```bash
+./rill model --mcp-config "$HOME/.config/rill/mcp.json" 'Look up parcel P7.'
+./rill chat --workspace "$demo" --mcp-config "$HOME/.config/rill/mcp.json"
+```
+
+服务器以你的账号运行在工作区和 Bubblewrap 沙箱之外，必须是你检查过的可信程序。Rill 只把 `allowedTools` 列出的工具暴露给模型，每次都启动新进程并在回合结束关闭；工具调用参数超过 16 KiB 会在派发前拒绝。取消、超时、连接断开或协议错误返回 `Outcome unknown` 并停止回合，不会自动重试。聊天中状态栏显示 `MCP: server · state · N tools`，`/mcp` 查看对应工具；恢复会话不会沿用 MCP 授权。细节见 [本地 MCP 工具](./walkthrough/mcp-tools.md)。
 
 ## 保存并继续一个编码任务
 
@@ -155,4 +200,4 @@ npm run typecheck
 npm test
 ```
 
-当前提交 `65d732a` 上有 75 个测试，全部通过，0 跳过。测试使用脚本化网络响应，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、会话文件完整性、上下文预算、压缩、共享回合入口，以及在 tmux 伪终端中的交互式聊天、状态栏、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，其余测试仍会运行。`tests/chat.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启和压缩的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md) 和 [Phase 2 第二步日志](./journal/phase-2-step-2.md)。
+当前提交 `d26e8d8` 上有 104 个测试，全部通过，0 跳过。测试使用脚本化网络响应或本地 stdio 测试服务器，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、会话文件完整性、上下文预算、压缩、共享回合入口、项目指令与 Skills、MCP 工具，以及在 tmux 伪终端中的交互式聊天、状态栏、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，没有 `strace` 时相关跟踪测试跳过，其余测试仍会运行。`tests/chat.live.ts`、`tests/resources.live.ts` 和 `tests/mcp.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启和压缩的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)、[Phase 2 第三步日志](./journal/phase-2-step-3.md) 和 [Phase 2 第四步日志](./journal/phase-2-step-4.md)。

@@ -25,7 +25,7 @@ npm scope 里也包含与 Pi 无关的项目，包括 Elanor UI 组件和设计�
 | `@earendil-works/pi-coding-agent` | [`packages/coding-agent`](https://github.com/earendil-works/pi/tree/main/packages/coding-agent) | 编码 Agent CLI，含 read、bash、edit、write 工具和会话管理。 |
 | `@earendil-works/pi-tui` | [`packages/tui`](https://github.com/earendil-works/pi/tree/main/packages/tui) | 差分渲染的终端界面库。 |
 | `@earendil-works/pi-schema` | [`packages/schema`](https://github.com/earendil-works/pi/tree/main/packages/schema) | 不使用 eval 的 JSON Schema 校验：支持 2020-12 和 draft 7，编译为普通闭包。 |
-| `@earendil-works/pi-mcp` | [`packages/mcp`](https://github.com/earendil-works/pi/tree/main/packages/mcp) | 供 Pi 和其他应用使用的独立 Model Context Protocol 客户端。 |
+| `@earendil-works/pi-mcp` | [`packages/mcp`](https://github.com/earendil-works/pi/tree/main/packages/mcp) | 供 Pi 和其他应用使用的独立 Model Context Protocol 客户端。Rill 用它实现[本地 stdio MCP 工具](../walkthrough/mcp-tools.md)。 |
 | `@earendil-works/pi-telemetry` | [`packages/telemetry`](https://github.com/earendil-works/pi/tree/main/packages/telemetry) | 供应商中立的遥测协议和类型化 Schema 工具。 |
 | `@earendil-works/pi-durable` | [`packages/durable`](https://github.com/earendil-works/pi/tree/main/packages/durable) | Pi 的持久化对话、任务和文档运行时。 |
 | `@earendil-works/pi-env` | [`packages/env`](https://github.com/earendil-works/pi/tree/main/packages/env) | Pi Durable 的远程执行环境：通过 SSH 部署的小型守护进程及其执行客户端。 |

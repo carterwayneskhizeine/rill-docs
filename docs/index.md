@@ -23,7 +23,7 @@ description: 从真实代码学习 Agentic AI Systems
 | [会话保存与恢复导读](./walkthrough/saved-sessions.md) | 会话目录、跨进程锁、完整性检查与历史重建 |
 | [工程实践](./engineering/testing.md) | 取消、错误处理、脚本化测试与测试边界 |
 | [参考项目](./references/index.md) | Pi、Letta Code、OpenClaw、Hermes 等，以及 Rill 实际借鉴的部分 |
-| [开发日志](./journal/phase-1-step-4.md) | Phase 1 各步骤实现、Pi npm 包使用、验证记录和经验 |
+| [开发日志](./journal/phase-1-step-4.md) | Phase 1 第 1–4 步实现、验证记录和经验 |
 | [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数与终端输出格式 |
 
 :::info 当前进度

@@ -1,0 +1,16 @@
+import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
+
+const sidebars: SidebarsConfig = {
+  handbook: [
+    'index',
+    'getting-started',
+    {type: 'category', label: 'Agentic AI Systems', items: ['learn/agent-harness']},
+    {type: 'category', label: '系统架构', items: ['architecture/overview']},
+    {type: 'category', label: '源码导读', items: ['walkthrough/model-request']},
+    {type: 'category', label: '工程实践', items: ['engineering/testing']},
+    {type: 'category', label: '参考项目', items: ['references/index']},
+    {type: 'category', label: '开发日志', items: ['journal/phase-1-step-1']},
+    {type: 'category', label: 'API 参考', items: ['api/model-adapter']},
+  ],
+};
+export default sidebars;

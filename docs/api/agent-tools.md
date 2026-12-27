@@ -2,7 +2,7 @@
 title: AgentTool 与工作区工具
 ---
 
-源码基线：[`23b6c69`](https://github.com/carterwayneskhizeine/rill-agent/tree/23b6c69b0e853c29d20278d4e88ccbc48d747e40)。工具接口和工作区工具组装见 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/tools/src/index.ts#L8-L13)；文件工具见 [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/tools/src/files.ts)，Bash 工具见 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/tools/src/bash.ts)。`AgentTool`、`AgentToolCall`、`AgentToolResult` 等从 `@earendil-works/pi-agent-core` 导入，`@earendil-works/pi-schema` 用于构建参数 Schema 并在执行前校验原始 JSON。
+源码基线：[`9c874f5`](https://github.com/carterwayneskhizeine/rill-agent/tree/9c874f541ad490fa22a66b34138d25f2032905a1)。工具接口和工作区工具组装见 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/tools/src/index.ts#L8-L13)；文件工具见 [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/tools/src/files.ts)，Bash 工具见 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/tools/src/bash.ts)。`AgentTool`、`AgentToolCall`、`AgentToolResult` 等从 `@earendil-works/pi-agent-core` 导入，`@earendil-works/pi-schema` 用于构建参数 Schema 并在执行前校验原始 JSON。
 
 ## AgentTool
 
@@ -38,7 +38,7 @@ interface AgentToolResult<T = JsonValue | undefined> {
 
 模型看到的工具描述来自 `description` 和 `parameters`。执行结果中的 `content` 会作为工具结果文本送回模型；`details` 和 `structuredContent` 不发给模型，用于程序化检查和日志。工具失败可以抛出异常，也可以返回 `isError: true`；`turn.ts` 会把两种失败都记录为 `error`（真正执行过）或 `blocked`（未执行）。
 
-Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（这是 `@earendil-works/pi-coding-agent` 工具定义支持的选项），关闭 Pi 的严格采样，避免省略的可选字段在请求体里变成必填 `null`；完整原因见 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/postmortem/002-optional-tool-arguments.md)。
+Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（这是 `@earendil-works/pi-coding-agent` 工具定义支持的选项），关闭 Pi 的严格采样，避免省略的可选字段在请求体里变成必填 `null`；完整原因见 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/postmortem/002-optional-tool-arguments.md)。
 
 ## 内置工具一览
 
@@ -54,13 +54,14 @@ Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（
 
 ## 系统提示词与终端输出 JSON
 
-`terminal.ts` 从环境变量 `RILL_SYSTEM_PROMPT` 读取本回合的可选系统指令，传给 `runTurn` 后作为第一条 `system` 消息进入 Pi agent-core 的循环。未设置时内容是空字符串；每次模型请求都会带上它，但提示词不能授予工具权限。
+`terminal.ts` 从环境变量 `RILL_SYSTEM_PROMPT` 读取本回合的可选系统指令，传给 `runTurn` 后作为第一条 `system` 消息进入 Pi agent-core 的循环。未设置时内容是空字符串；每次模型请求都会带上它，但提示词不能授予工具权限。恢复已保存的会话时，系统指令和工具授权仍以本次调用为准，不会从历史恢复；旧工具调用 ID 也不参与当前回合的预算和拒绝检查。
 
-`terminal.ts` 在回合结束时向 stderr 输出一行 JSON（`runTurn` 的返回值和终端字段合并）：
+`sessionId` 只在上面说明的条件下出现在摘要 JSON 中；普通调用只有 `turn`。`terminal.ts` 在回合结束时向 stderr 输出一行 JSON（`runTurn` 的返回值和终端字段合并）：
 
 ```json
 {
   "turn": "UUID",
+  "sessionId": "UUID",
   "model": "deepseek/deepseek-flash",
   "elapsedMs": 1234,
   "modelCalls": 2,
@@ -79,6 +80,7 @@ Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（
 }
 ```
 
+- `sessionId`：使用 `--new-session` 或 `--session` 且本回合实际调用了模型时出现，对应会话的完整 ID。
 - `modelCalls`：本回合实际发起的模型请求数。
 - `toolCalls`：状态为 `ok` 的工具数；被阻止或执行失败的调用不计入。
 - `toolResults`：按执行顺序列出每个工具结果。`status` 为 `ok`、`blocked`（未执行，例如参数无效或前一个工具失败）或 `error`（执行后失败或超时）；`bash` 的结果带 `exitCode`。
@@ -86,4 +88,6 @@ Rill 的 `read` 和 `bash` 包装对象设置了 `constrainedSampling: false`（
 - `reason`：`stop`、`length`、`toolUse`、`deferred`、`aborted` 或 `error`。
 - `error`：错误时出现，内容经过脱敏。
 
-退出码：`0` 表示正常结束且没有失败或被阻止的工具；`130` 表示取消；`1` 表示其他错误；`2` 表示命令行参数、模型或工作区无效。
+`--list-sessions` 直接向 stdout 输出会话数组，每项包含 `id`、`modified` 和 `messageCount`；它不需要 API 密钥，失败时返回退出码 1，参数不合法时返回 2。会话文件中保存的工具结果已经替换掉 Pi Schema 错误可能包含的原始参数，用户消息和正常完成的助手回复也会实时追加；保存失败时终端提示检查会话和工作区并以退出码 1 结束。
+
+退出码：`0` 表示正常结束且没有失败或被阻止的工具；`130` 表示取消；`1` 表示其他错误（包括会话保存失败）；`2` 表示命令行参数、模型、工作区或会话无效。

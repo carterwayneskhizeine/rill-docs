@@ -37,7 +37,24 @@ RILL_SYSTEM_PROMPT='Only use the tools that are explicitly authorized. Report ve
   ./rill model 'Call echo once with value RILL_42.'
 ```
 
-每次调用都会启动一个全新回合，不加载 Pi profile 或个人记忆。模型访问、工具循环和文件/Bash 工具分别来自 Pi 的 npm 包，但 Rill 不启动 Pi CLI，也不读取 `~/.pi`。发送请求会把提示词、系统指令、工具说明以及被授权的工作区内容交给所选模型供应商；不要把密钥或私人资料放进提示词和共享目录。
+默认情况下，每次调用都会启动一个全新回合，不读取历史，也不保存会话，不加载 Pi profile 或个人记忆。模型访问、工具循环和文件/Bash 工具分别来自 Pi 的 npm 包，但 Rill 不启动 Pi CLI，也不读取 `~/.pi`。发送请求会把提示词、系统指令、工具说明以及被授权的工作区内容交给所选模型供应商；不要把密钥或私人资料放进提示词和共享目录。
+
+## 保存和恢复会话
+
+用 `--new-session` 开始保存一段会话。stderr 的 JSON 摘要会返回 `sessionId`，之后在同一个工作目录用 `--session ID` 恢复它；每次调用仍会得到新的 `turn` ID。
+
+```bash
+./rill model --new-session 'Call echo once with RILL_42. Reply only with DONE.'
+./rill model --list-sessions
+read -r -p 'Session ID: ' id
+./rill model --session "$id" 'What did the echo tool return?'
+```
+
+`--list-sessions` 只列出当前工作目录下的会话 ID、最后活动时间和消息数，不需要 API 密钥，也不输出提示词内容。Rill 依次采用 `--model`、会话保存的模型、`RILL_MODEL` 和默认模型；`--model` 的选择会在回合开始时写入会话。
+
+保存会话会把同一会话的历史消息、工具调用和工具结果（包括文件内容）以明文 JSONL 写入 `~/.rill/sessions`；可用绝对路径 `RILL_SESSION_DIR` 改到其他私有目录。该目录必须与工作区分离、权限为 `700`，其中的会话文件权限为 `600`。**恢复或切换供应商时，所选供应商会收到完整历史，开始前先确认哪些内容可以共享。**
+
+系统指令和工具授权不随会话恢复：每次调用都会重新读取当前的 `RILL_SYSTEM_PROMPT` 和命令行授权，恢复会话不会恢复写文件或执行命令的权限。同一会话同一时间只允许一个进程写入；如果上一次回合没有正常结束，或会话文件不完整，Rill 会拒绝继续，避免自动重试可能已经改变工作区的工具。默认调用不保存会话。详细实现见 [会话保存与恢复导读](./walkthrough/saved-sessions.md)。
 
 ## 第一次工具调用
 
@@ -51,7 +68,7 @@ RILL_SYSTEM_PROMPT='Only use the tools that are explicitly authorized. Report ve
 
 ## 第一次工作区操作
 
-工作区相关权限只在本次调用中有效，每次都需要显式授权：
+工作区相关权限只在本次调用中有效，每次都需要显式授权；恢复已保存的会话也不会恢复之前的授权：
 
 | 参数 | 权限 |
 |---|---|
@@ -80,4 +97,4 @@ npm run typecheck
 npm test
 ```
 
-测试使用脚本化网络响应，不需要真实 API Key。测试会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果和权限边界。没有 Bubblewrap 时，依赖沙箱的测试会自动跳过，其余测试仍会运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)。
+测试使用脚本化网络响应，不需要真实 API Key。测试会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换和会话文件完整性。没有 Bubblewrap 时，依赖沙箱的测试会自动跳过，其余测试仍会运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)。

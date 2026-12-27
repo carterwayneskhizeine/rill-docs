@@ -2,26 +2,26 @@
 title: 工具循环如何工作
 ---
 
-源码基线：[`23b6c69`](https://github.com/carterwayneskhizeine/rill-agent/tree/23b6c69b0e853c29d20278d4e88ccbc48d747e40)。
+源码基线：[`9c874f5`](https://github.com/carterwayneskhizeine/rill-agent/tree/9c874f541ad490fa22a66b34138d25f2032905a1)。
 
 一次文本请求不需要循环，但模型一旦返回 `toolCall`，Harness 就要执行工具、把结果按调用 ID 配对写回，再发起下一轮请求。Rill 调用 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop`；Rill 的 `runTurn` 留在外层，负责本轮工具、系统消息、整批检查、次数上限、结果过滤和失败判定。本页从 `runTurn` 读到 Pi 公开接口的实际行为，再对照测试。
 
 ## 1. 本轮的组成
 
-`runTurn` 位于 [packages/agent/src/turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/src/turn.ts#L21-L153)。它接收 `adapter`、`request`（在 `ModelRequest` 基础上可带 `systemPrompt`）、`onText` 和可选的 `workspaceTools`：
+`runTurn` 位于 [packages/agent/src/turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/src/turn.ts#L28-L182)。它接收 `adapter`、`request`（在 `ModelRequest` 基础上可带 `systemPrompt`、恢复用的 `history` 和保存用的 `onMessage`）、`onText` 和可选的 `workspaceTools`：
 
-- 初始消息总是两条：`{ role: "system", content: systemPrompt }` 和 `{ role: "user", content: prompt }`。`systemPrompt` 缺省为空字符串；它不会自动授予工具权限。
+- 初始消息总是两条：`{ role: "system", content: systemPrompt }` 和 `{ role: "user", content: prompt }`。`systemPrompt` 缺省为空字符串；它不会自动授予工具权限。已保存会话的历史消息不在这两条初始消息里，而是在 `convertToLlm` 中插到系统消息之后。
 - 内置工具 `echo` 始终在列表中，参数 Schema 为 `{ value: string }`，执行时原样返回 `value`。
 - 如果传入了工作区工具，它们排在 `echo` 后面。
 - `maxCalls = workspaceTools.length ? 8 : 4`。没有工作区工具时最多 4 次模型请求，有工作区工具时最多 8 次；同一上限也用于限制已累计的工具调用数。
 - `counts = { modelCalls: 0, toolCalls: 0 }`，`toolResults` 记录每个工具结果的名字、状态和 Bash 退出码。
-- `ids` 保存已经见过的工具调用 ID；`previous` 保存之前的工具调用，用于识别重复调用；`refusals` 按 `toolCallId` 保存 Rill 的拒绝说明，用于脱敏工具结果。
+- `ids` 保存已经见过的工具调用 ID；`previous` 保存之前的工具调用，用于识别重复调用；`refusals` 按 `toolCallId` 保存 Rill 的拒绝说明，用于脱敏工具结果。历史消息里的调用 ID 不加入 `ids` 和 `previous`，所以不影响本回合的预算、重复检查和拒绝说明。
 
 `validators` 用 `@earendil-works/pi-schema` 的 `compile(tool.parameters)` 为每个工具生成参数校验器。这里不只是依赖 Pi 的校验，Rill 会在工具派发前用 `validator.check(call.arguments)` 检查模型给出的原始 JSON。
 
 ## 2. 整批检查：`checkBatch`
 
-模型每次结束一条助手消息，`runTurn` 的 `message_end` 回调都会调用 [`checkBatch`](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/src/turn.ts#L49-L73)。`runAgentLoop` 在收到完整的助手消息后才执行工具，所以这次检查发生在任何工具启动之前，目标是“整批要么可解释地继续，要么根本不要开始”。
+模型每次结束一条助手消息，`runTurn` 的 `message_end` 回调都会调用 [`checkBatch`](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/src/turn.ts#L56-L80)。`runAgentLoop` 在收到完整的助手消息后才执行工具，所以这次检查发生在任何工具启动之前，目标是“整批要么可解释地继续，要么根本不要开始”。
 
 ```mermaid
 flowchart TD
@@ -59,8 +59,8 @@ Rill 把初始消息、上下文 `{ messages: [], tools }`、配置和事件回�
 
 Rill 的外层包装补充了几个 Pi 默认行为之外的约束：
 
-- `convertToLlm` 只允许 `system`、`user`、`assistant`、`toolResult` 消息发给模型，过滤 `pi-coding-agent` 可能声明的 CLI 专用消息。
-- 如果某个工具在 Pi 内部 Schema 校验阶段就失败、还没有进入 `beforeToolCall`，Pi 的错误文本可能包含模型原始参数。Rill 根据 `tool_execution_end` 得知该 `toolCallId` 被阻断并记下 `blocked` 原因；在后续 `convertToLlm` 时把这条 `toolResult` 的文本替换成 Rill 的固定拒绝说明。
+- `convertToLlm` 只允许 `system`、`user`、`assistant`、`toolResult` 消息发给模型，过滤 `pi-coding-agent` 可能声明的 CLI 专用消息，并把已保存会话的历史插在当前系统消息之后、当前消息之前。历史中的工具调用与结果已经在上次保存时脱敏；本回合的结果还会再经过 `toolResult()` 检查。
+- 如果某个当前工具在 Pi 内部 Schema 校验阶段就失败、还没有进入 `beforeToolCall`，Pi 的错误文本可能包含模型原始参数。Rill 根据 `tool_execution_end` 得知该 `toolCallId` 被阻断并记下 `blocked` 原因；在后续 `convertToLlm` 以及保存到会话时，都把这条 `toolResult` 的文本替换成 Rill 的固定拒绝说明。
 - `missingToolError` 固定返回 `Denied. Tool not enabled for this turn.`，避免把内部错误细节发给模型。
 - `finishTurn` 在取消信号触发时返回 `{ action: "end" }`，让 Pi 先把批次里剩余的调用补成取消结果，再结束循环，而不是让同一个批次半途失去配对。
 
@@ -72,21 +72,30 @@ const status = !event.isError ? "ok" : event.durationMs === undefined ? "blocked
 
 `durationMs === undefined` 表示工具根本没有执行（例如被 `beforeToolCall` 阻断或参数校验失败），所以归为 `blocked`；执行过但抛出错误、超时或非零退出的归为 `error`。`toolCalls` 只统计状态为 `ok` 的工具。Bash 工具的结果还会把 `details.exitCode` 记入 `toolResults`。事件回调在记录结果后检查 `signal.aborted`，取消时不再转发文本增量；模型请求前也会再次检查取消。
 
+同一个事件回调还在 `message_end` 时保存会话消息（只有传入 `onMessage` 时才会写入）：
+
+- 用户消息直接追加；第一次追加用户消息时，如果当前模型与会话保存的模型不同，会话还会追加一条模型变更记录。
+- 工具结果经过上面的 `toolResult()` 脱敏后追加。
+- 助手消息只在 `stopReason` 为 `stop` 或 `toolUse` 时追加，并去掉 `diagnostics` 和 `errorMessage`，避免把诊断信息或失败细节写入对话记录。
+- 追加失败会抛出固定的 `Could not save the session.`，`runTurn` 不会用通用错误掩盖它，终端会提示检查会话和工作区并以退出码 1 结束。
+
 ## 4. 失败、取消与结束条件
 
-- **执行失败后跳过同批剩余调用。** 第一个工具失败后，`blocked` 被设置，同一批后续调用不会被实际执行，而是得到 `Skipped because a previous tool in this batch failed.` 的结果。模型仍会收到这些结果，并且回合会继续把结果送回模型，但 `runTurn` 在 [结束判定](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/src/turn.ts#L148-L152) 中规定：只要存在状态不是 `ok` 的工具结果，即使模型最后给出正常的 `stop`，也返回 `reason: "error"` 和 `A tool failed or been denied. Check the tool results.`。之前的写入可能已经生效，调用者应检查实际文件。
-- **截断消息。** Pi 的 `runAgentLoop` 自己也会保护长度截断的消息：公开测试 [agent-loop.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/test/agent-loop.test.ts#L228-L298) 验证 `stopReason === "length"` 时其中的工具调用不会执行，循环会给模型机会重发完整请求。在 Rill 的有界回合中，`checkBatch` 会更早把截断请求判为 `Incomplete tool request.`，并且 `tests/model.test.ts` 的 `partialWrite` 场景检查了“参数 JSON 看起来完整也不能写”。
+- **执行失败后跳过同批剩余调用。** 第一个工具失败后，`blocked` 被设置，同一批后续调用不会被实际执行，而是得到 `Skipped because a previous tool in this batch failed.` 的结果。模型仍会收到这些结果，并且回合会继续把结果送回模型，但 `runTurn` 在 [结束判定](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/src/turn.ts#L148-L152) 中规定：只要存在状态不是 `ok` 的工具结果，即使模型最后给出正常的 `stop`，也返回 `reason: "error"` 和 `A tool failed or been denied. Check the tool results.`。之前的写入可能已经生效，调用者应检查实际文件。
+- **截断消息。** Pi 的 `runAgentLoop` 自己也会保护长度截断的消息：公开测试 [agent-loop.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/test/agent-loop.test.ts#L228-L298) 验证 `stopReason === "length"` 时其中的工具调用不会执行，循环会给模型机会重发完整请求。在 Rill 的有界回合中，`checkBatch` 会更早把截断请求判为 `Incomplete tool request.`，并且 `tests/model.test.ts` 的 `partialWrite` 场景检查了“参数 JSON 看起来完整也不能写”。
 - **取消。** Ctrl+C 触发 `AbortSignal`。事件回调收到 `tool_execution_end` 后若发现已取消会停止转发文本；`finishTurn` 让 Pi 补齐批次内其余调用的错误结果；`runTurn` 在 `catch` 和正常返回后都检查取消信号并返回 `reason: "aborted"`，退出码 130。助手消息自身的 `stopReason === "aborted"` 也会显式记录为 `aborted`。
-- **模型请求次数。** 每次请求流函数前 `counts.modelCalls++`，并在请求前再次检查取消信号。模型请求本身失败会返回脱敏后的错误，不泄露供应商响应正文。
-- **Rill 自己的整批终止规则。** `packages/agent/test/agent-loop.test.ts` 末尾的参数化测试使用 `runTurn` 验证：在取消、重复 ID 或超过工具预算时，Rill 最多只发起一次模型请求；取消时只执行第一个工具并为其余调用返回 `blocked`，重复 ID 和超预算时一个工具都不执行，并且错误信息里不会出现工具抛出的私有文本。
+- **模型请求次数。** 每次请求流函数前 `counts.modelCalls++`，并在请求前再次检查取消信号。模型请求本身失败会返回脱敏后的错误，不泄露供应商响应正文。恢复会话时，历史中的调用和结果不占本回合的调用预算，只有本回合新发生的模型请求和工具调用计数。
+- **回合结果。** 使用会话时，`terminal.ts` 在 `runTurn` 返回后调用 `session.finish(turn, result.reason)`：如果最后一条用户消息没有得到回答，会话用 Pi 的上下文编辑把它从后续模型请求中排除，但保留原始记录；然后追加一条不进入模型上下文的自定义 `rill.turn` 条目，记录本回合 ID 和停止原因。恢复时会检查最后一条正是这个结果记录。
+- **Rill 自己的整批终止规则。** `packages/agent/test/agent-loop.test.ts` 末尾的参数化测试使用 `runTurn` 验证：在取消、重复 ID 或超过工具预算时，Rill 最多只发起一次模型请求；取消时只执行第一个工具并为其余调用返回 `blocked`，重复 ID 和超预算时一个工具都不执行，并且错误信息里不会出现工具抛出的私有文本。测试也检查 `onMessage` 记录的消息：取消场景保存用户消息、助手请求和三个配对工具结果，而重复 ID/超预算场景只保存用户消息。
 
 ## 5. 自己阅读与实验
 
-- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/src/turn.ts#L33-L73)：看 `echo` 定义、`validators`、`refusals` 和 `checkBatch`。
-- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/src/turn.ts#L81-L142)：看 `runAgentLoop` 的初始消息、`convertToLlm` 过滤/脱敏和各项配置。
-- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/src/turn.ts#L106-L134)：看事件回调如何把 `tool_execution_end` 变成统计、`refusals` 和阻断规则。
-- [agent-loop.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/packages/agent/test/agent-loop.test.ts)：前三个测试直接使用 Pi 的公开 `agentLoop` 验证工具结果、截断保护和顺序批次取消；末尾测试使用真实 `runTurn` 验证 Rill 的停止规则。
-- [model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/tests/model.test.ts#L126-L201)：用脚本化 provider 运行 `echo`、`repeat`、`limit`、`truncated`、`invalid`、`interrupt`、截断写入、完整工作区链路和失败批次场景。
+- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/src/turn.ts#L28-L87)：看 `echo` 定义、`validators`、`refusals` 和 `checkBatch`。
+- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/src/turn.ts#L103-L170)：看 `runAgentLoop` 的初始消息、`convertToLlm` 过滤、历史插入和脱敏，以及各项配置。
+- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/src/turn.ts#L126-L162)：看事件回调如何把 `tool_execution_end` 变成统计、`refusals` 和阻断规则，以及如何在 `message_end` 保存消息。
+- [agent-loop.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/packages/agent/test/agent-loop.test.ts)：前三个测试直接使用 Pi 的公开 `agentLoop` 验证工具结果、截断保护和顺序批次取消；末尾测试使用真实 `runTurn` 验证 Rill 的停止规则和 `onMessage` 保存内容。
+- [session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/tests/session.test.ts)：重启启动器，检查历史中的调用与结果如何重新进入请求。
+- [model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/9c874f541ad490fa22a66b34138d25f2032905a1/tests/model.test.ts#L126-L201)：用脚本化 provider 运行 `echo`、`repeat`、`limit`、`truncated`、`invalid`、`interrupt`、截断写入、完整工作区链路和失败批次场景。
 
 可以运行：
 

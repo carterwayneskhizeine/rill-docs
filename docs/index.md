@@ -20,17 +20,18 @@ description: 从真实代码学习 Agentic AI Systems
 | [源码导读](./walkthrough/model-request.md) | 沿着真实 TypeScript 代码读一次模型请求 |
 | [工具循环导读](./walkthrough/tool-loop.md) | 工具调用怎样被检查、执行、配对并送回模型 |
 | [工作区工具导读](./walkthrough/workspace-tools.md) | 文件读写、编辑和 Bash 检查的权限与隔离实现 |
+| [会话保存与恢复导读](./walkthrough/saved-sessions.md) | 会话目录、跨进程锁、完整性检查与历史重建 |
 | [工程实践](./engineering/testing.md) | 取消、错误处理、脚本化测试与测试边界 |
 | [参考项目](./references/index.md) | Pi、Letta Code、OpenClaw、Hermes 等，以及 Rill 实际借鉴的部分 |
-| [开发日志](./journal/phase-1-step-3.md) | Phase 1 已完成步骤、npm 包迁移、验证记录和历史教训 |
+| [开发日志](./journal/phase-1-step-4.md) | Phase 1 已完成步骤、npm 包迁移、验证记录和历史教训 |
 | [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数与终端输出格式 |
 
 :::info 当前进度
-Phase 1 的第 1–3 步已经实现：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）以及显式授权的工作区工具（`read`、`write`、`edit`、`bash`）。
+Phase 1 的第 1–4 步已经实现：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）、显式授权的工作区工具（`read`、`write`、`edit`、`bash`），以及可保存和恢复的会话（`--new-session`、`--session`、`--list-sessions`）。
 
-第 1–3 步直接使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema` 的 npm 公开接口；Rill 自己保留系统提示词、整批检查、权限边界、回合上限和失败判定。
+模型访问、Agent Loop、工具和会话存储使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema` 的 npm 公开接口；Rill 自己保留系统提示词、整批检查、权限边界、回合上限、失败判定，以及会话目录、跨进程锁、完整性检查和历史组装。跨进程锁使用 `proper-lockfile`。
 
-第 4–6 步尚未实现：会话持久化与恢复、上下文组装与压缩、完整的 Harness 验收。当前每次调用都是一个全新回合，进程结束后不保留会话。
+第 5–6 步尚未实现：上下文组装与压缩、完整的 Harness 验收。默认调用仍然既不读取历史，也不保存会话；只有传入 `--new-session` 或 `--session ID` 才会保存会话。
 :::
 
-手册对应的源码版本：[`23b6c69`](https://github.com/carterwayneskhizeine/rill-agent/tree/23b6c69b0e853c29d20278d4e88ccbc48d747e40)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 40 个测试全部通过（含 Bubblewrap 沙箱测试）。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。
+手册对应的源码版本：[`9c874f5`](https://github.com/carterwayneskhizeine/rill-agent/tree/9c874f541ad490fa22a66b34138d25f2032905a1)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 44 个测试全部通过（含 Bubblewrap 沙箱测试）。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。

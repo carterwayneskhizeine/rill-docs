@@ -99,6 +99,31 @@ printf 'color=green\n' | cmp - "$demo/sample.txt"
 
 `cmp` 没有输出并退出 0，才说明文件真的被改成了 `color=green`，而不仅仅是模型声称成功。Bash 工具需要 Linux 上的 `/usr/bin/bwrap`（Bubblewrap）并支持命名空间；缺少它时 Rill 会报错，不会退回到宿主机直接执行命令。工作区工具在非 Linux 环境不可用。
 
+## 连续对话：`rill chat`
+
+在 Linux 终端或 tmux 面板中运行 `rill chat`，可以在同一个进程里连续发送多个回合。它必须提供 `--workspace DIR`，并要求标准输入和输出都是 TTY；管道输入请继续使用 `rill model`。
+
+```bash
+demo=$(mktemp -d)
+printf 'color=blue\n' > "$demo/sample.txt"
+./rill chat --workspace "$demo"
+```
+
+启动画面显示 Rill 字标、`package.json` 的日期版本（例如 `v26.1227.1`）和快捷键；底部状态栏依次显示工作区路径、git 分支（如有）、权限范围、会话 ID、模型与推理支持、上下文窗口和输入预算剩余百分比、可用工具、上一回合用量与耗时，以及建议开关。默认权限是 `Read-only`，工具为 `echo, read`。输入提示词后按 `Enter` 发送，`Shift+Enter` 或 `Ctrl+J` 换行，空编辑器按 `Up` 回顾之前输入；回合进行中按 `Esc` 或 `Ctrl+C` 取消，空闲时按 `Ctrl+C` 或输入 `/exit` 退出。
+
+会话会自动保存，并以工作区解析后的真实路径作为所在目录。即使从别的目录启动，也能打开该工作区的会话；`--session ID` 可以在启动时恢复某个会话。恢复会话不会恢复之前的写入或 Bash 授权，需要时在本次启动时重新传入：
+
+```bash
+./rill chat --workspace "$demo" --allow-write --allow-bash 'node check.mjs'
+./rill chat --session "$id" --workspace "$demo"
+```
+
+`--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入。恢复后如果不传这些参数，状态栏会显示 `Read-only`，模型请求历史里的写入工具时会看到 `Denied`，文件不会被修改。
+
+在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/resume` 打开当前工作区的会话列表、`/model` 切换模型（换供应商前会确认，因为下一回合会把历史发给新供应商）、`/suggestions [on|off|status]` 控制建议消息、`/help` 查看命令与按键、`/exit` 退出。
+
+正常结束的回合之后，Rill 可以用同一个模型生成一条简短的“建议下一条消息”，显示在空编辑器中。按 `Tab` 只会把它填入编辑器，不会自动发送；修改或清空后建议隐藏。建议请求只读最近三轮的用户和助手文本，不带工具和系统提示，最多 1,800 token 输入、1,024 token 输出和 6 秒超时；它不写入会话，用量单独统计。用 `--no-suggestions` 或 `/suggestions off` 关闭。实现见 [交互式终端 `rill chat`](./walkthrough/interactive-chat.md) 与 [建议下一条消息如何生成](./walkthrough/suggestions.md)。
+
 ## 保存并继续一个编码任务
 
 用一次性目录把保存会话、工作区写入、精确授权命令和跨进程恢复连起来。先准备一个故意写错的实现和一个检查脚本：
@@ -130,4 +155,4 @@ npm run typecheck
 npm test
 ```
 
-当前提交 `12a61d9` 上有 53 个测试，全部通过，没有跳过。测试使用脚本化网络响应，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、会话文件完整性、上下文预算和压缩。没有 Bubblewrap 时，依赖沙箱的测试会自动跳过，其余测试仍会运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启和压缩的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)。
+当前提交 `65d732a` 上有 75 个测试，全部通过，0 跳过。测试使用脚本化网络响应，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、会话文件完整性、上下文预算、压缩、共享回合入口，以及在 tmux 伪终端中的交互式聊天、状态栏、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，其余测试仍会运行。`tests/chat.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启和压缩的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md) 和 [Phase 2 第二步日志](./journal/phase-2-step-2.md)。

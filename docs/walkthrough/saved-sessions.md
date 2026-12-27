@@ -2,51 +2,57 @@
 title: 会话保存与恢复
 ---
 
-源码基线：[`12a61d9`](https://github.com/carterwayneskhizeine/rill-agent/tree/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45)。
+源码基线：[`65d732a`](https://github.com/carterwayneskhizeine/rill-agent/tree/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2)。
 
-默认的 `./rill model` 不读取历史，也不保存记录。传入 `--new-session` 后，Rill 把这段对话保存为私有 JSONL 文件；之后在同一工作目录使用 `--session ID` 继续，每次调用仍然是独立进程和新的 `turn`。本页从命令行入口读到 `session.ts` 的目录检查、跨进程锁、历史投影和恢复规则，再看 `runTurn` 怎样把历史放进请求、把新消息追加回会话，以及测试如何验证重启、压缩和拒绝继续的条件。预算计算、摘要生成和压缩失败路径见 [上下文预算与压缩](./context-compaction.md)。
+`./rill model` 默认不读取历史，也不保存记录；传入 `--new-session` 后，Rill 把这段对话保存为私有 JSONL 文件；之后在同一工作目录使用 `--session ID` 继续，每次调用仍然是独立进程和新的 `turn`。`rill chat` 会自动保存对话，并把会话与工作区真实路径绑定。两条入口都通过共享的 `executeTurn()` 打开会话、写入结果并释放锁。本页从命令行入口读到 `session.ts` 的目录检查、跨进程锁、历史投影、视图和恢复规则，再看 `runTurn` 怎样把历史放进请求、把新消息追加回会话，以及测试如何验证重启、压缩和拒绝继续的条件。预算计算、摘要生成和压缩失败路径见 [上下文预算与压缩](./context-compaction.md)。
 
-## 1. 命令行入口
+## 1. 命令行入口与共享回合入口
 
-[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/cli/src/terminal.ts#L25-L130) 在参数解析阶段识别三个会话选项：
+[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/terminal.ts#L21-L53) 在参数解析阶段识别三个会话选项：
 
 - `--new-session`：创建并保存一段新会话。
-- `--session ID`：恢复一个已有会话，必须提供 `--list-sessions` 返回的完整 UUID。
+- `--session ID`：恢复一个已有会话，必须提供完整 UUID。
 - `--list-sessions`：打印当前工作目录的会话清单。
 
 `--new-session` 与 `--session` 不能同时使用；`--list-sessions` 不能和位置参数或其他选项组合，冲突时返回 2。`--list-sessions` 在创建 `piAdapter()` 之前处理，动态导入 `session.ts` 的 `listSessions()`，把 JSON 数组写到 stdout 后退出，因此不需要 API 密钥。清单只包含 `id`、`modified` 和 `messageCount`，不输出提示词内容；列目录或权限失败时返回 1。
 
-`RILL_CONTEXT_WINDOW` 也在入口处校验（[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/cli/src/terminal.ts#L75-L79)）：它必须是正的安全整数，否则以退出码 2 结束，不会打开工作区、会话或联系模型。
+`rill chat` 的会话入口在 [chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat.ts#L391-L443)：启动时可选 `--session ID`，用 `readSession(id, { cwd: path, workspace: path })` 读取初始视图；不传时第一个回合通过 `executeTurn()` 的 `session: { id: undefined, cwd: path, expectedProvider }` 创建新会话。`/resume` 使用 `listSessions({ cwd: path, workspace: path }, shutdown.signal)` 列出同一个工作区的会话，选中后再用 `readSession()` 打开。聊天中的每次发送都携带 `session`，所以每个回合都会保存。
 
-会话打开发生在 `openWorkspace()` 之后、模型选择之前（[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/cli/src/terminal.ts#L93-L105)）。打开失败会以退出码 2 结束：
+`RILL_CONTEXT_WINDOW` 也在入口处校验（`execute.ts` 的 [`contextWindowLimit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/execute.ts#L49-L56)）：它必须是正的安全整数，否则以退出码 2 结束，不会打开工作区、会话或联系模型。
+
+会话打开发生在 [`execute()`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/execute.ts#L73-L113) 中：先根据请求动态导入 `session.ts` 并调用 `openSession()`。失败时返回 `{ type: "rejected", error: sessionErrorMessage(error), exitCode: 2 }`，不会发起模型请求：
 
 - `SessionError` 输出具体原因，例如未知会话、目录权限不对或恢复前完整性检查失败；
 - `proper-lockfile` 报告 `ELOCKED` 时提示 `Session is busy. Wait for the current turn to finish.`；
 - 其他异常输出通用的会话打开失败提示，不泄露内部细节。
 
+`rill chat` 还会在打开后检查 `expectedProvider`：如果请求期望的模型提供方与刚恢复的 `session.view.savedModel` 不同，就返回 `The saved session changed provider. Use /resume before sending again.`。这样另一个进程在聊天空闲时切换供应商后，旧聊天不会把历史发给新供应商。
+
 模型按 `--model`、会话保存的模型、`RILL_MODEL`、默认模型的顺序选择。`--session` 恢复的会话会带上投影后的历史消息和保存的模型；显式 `--model` 优先，并在新回合的第一条用户消息写入会话时记录模型变更。
 
-调用 `runTurn` 时，`terminal.ts` 把会话 ID 作为 `sessionId`，并把打开的 `session` 对象和 `windowLimit` 一并传入；每个进程仍会生成本次调用的新 `turn` UUID。回合结束后调用 `session.finish(turn, result.reason, result.compaction)`，把压缩报告记录到回合结果中。摘要 JSON 只在使用了会话且本回合实际调用过模型时写入 `sessionId`；摘要请求也计入 `modelCalls`，不会产生没有模型调用的 `sessionId`。`finally` 中关闭工作区并调用 `session.close()` 释放锁。
+调用 `runTurn` 时，`execute.ts` 把会话 ID 作为 `sessionId`，并把打开的 `session` 对象和 `windowLimit` 一并传入；每个回合仍会生成新的 `turn` UUID。回合结束后调用 `session.finish(turn, result.reason, result.compaction, result.usage, { elapsedMs, modelCalls, toolCalls })`，把结果、用量和指标记录到回合结果中。`TurnReport` 只在使用了会话且本回合实际调用过模型时写入 `sessionId`；摘要请求也计入 `modelCalls`，不会产生没有模型调用的 `sessionId`。`execute()` 的 `finally` 调用 `session.close()` 释放锁，然后才把 `finish` 事件返回给客户端。
 
 ## 2. 目录与文件边界
 
-会话目录在 [`directory()`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/session.ts#L24-L49) 中确定和检查：
+会话目录在 [`directory()`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L58-L83) 中确定和检查：
 
 1. 默认路径是 `~/.rill/sessions`；设置 `RILL_SESSION_DIR` 时必须是绝对路径。
-2. 如果同时提供了工作区，会话目录不能位于工作区内部，工作区也不能位于会话目录内部。`terminal.ts` 传入的是工作区目录描述符解析出的真实路径，避免符号链接绕过比较。
+2. 如果同时提供了工作区，会话目录不能位于工作区内部，工作区也不能位于会话目录内部。两个客户端传入的都是工作区目录描述符解析出的真实路径，避免符号链接绕过比较。
 3. `mkdirSync` 之前先找到已存在的最近父目录，要求它的 `realpath` 与路径本身相同，防止创建目录时跟随链接进入别处。
 4. 目录创建为 `0700`，随后用 `lstat` 检查它是目录、不是链接、属于当前用户，并且组和其他用户没有任何权限位。
 5. 遍历目录下所有 `.jsonl` 文件，要求每个都是普通文件、硬链接数为 1、属于同一用户且没有组/其他用户权限位（正常为 `0600`）。这一步针对的是 Pi 的发现逻辑：它可能先读取文件头再按 ID 过滤，所以进入目录前不能有链接或 FIFO 之类的特殊文件。
 
-这些检查失败时抛出 `SessionError`，终端只输出准备好的中文提示，不透露宿主机具体路径。会话文件是明文 JSONL，会包含提示词、工具结果甚至文件内容，因此目录必须与工作区分离并保持私有权限。
+这些检查失败时抛出 `SessionError`，终端只输出准备好的提示，不透露宿主机具体路径。会话文件是明文 JSONL，会包含提示词、工具结果甚至文件内容，因此目录必须与工作区分离并保持私有权限。
+
+`listSessions({ cwd, workspace }, signal)` 和 `openSession(id, { cwd, workspace })` 把位置作为参数，默认 `cwd = process.cwd()`。`rill chat` 把工作区真实路径同时作为 `cwd` 和 `workspace`，所以从任意目录启动聊天都能列出从该工作区创建或聊天创建的会话；`rill model --list-sessions` 仍使用启动进程的当前工作目录，与 `--workspace` 无关。
 
 ## 3. 加锁与恢复前检查
 
-[`openSession()`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/session.ts#L85-L159) 先用 `SessionManager.create()` 新建会话，或用 `SessionManager.findById()` 查找已有会话文件；找不到时报 `Unknown session`。
+[`openSession()`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L136-L228) 先用 `SessionManager.create()` 新建会话，或用 `SessionManager.findById()` 查找已有会话文件；找不到时报 `Unknown session`。
 
 在读取活动叶节点之前，Rill 调用 `lockfile.lock(file, { realpath: false })` 取得 `proper-lockfile` 跨进程锁，并一直持有到 `close()`，覆盖从重建投影上下文、压缩、最后追加消息到写入回合结果的整段过程。这样第二个进程无法同时恢复、压缩并写入同一个会话；如果打开过程中途失败，`catch` 会先释放锁再抛出错误。
 
-恢复已有会话时，[`resume()`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/session.ts#L57-L83) 在 `SessionManager.open()` 之外补做三项检查：
+恢复已有会话时，[`resume()`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L91-L117) 在 `SessionManager.open()` 之外补做三项检查：
 
 - **文件末尾必须是换行。** 它打开文件，读取最后一个字节并确认是 `0x0a`。Pi 接受不完整的行并会跳过格式错误的 JSON，Rill 不想在截断的行后面继续追加。
 - **最后一条必须是回合结果。** 叶节点的类型和自定义类型必须是 `rill.turn`，并且文件内的会话 ID 与请求的 ID 一致。缺少它说明上一次回合没有正常收尾。
@@ -56,33 +62,36 @@ title: 会话保存与恢复
 
 ```mermaid
 flowchart TD
-    A["terminal: --new-session / --session ID"] --> B["directory(): 绝对路径、与工作区分离、无链接、0700、文件 0600"]
-    B --> C{"传入会话 ID?"}
-    C -->|"否"| D["SessionManager.create()"]
-    C -->|"是"| E["SessionManager.findById()"]
-    D --> F["proper-lockfile.lock(file)"]
-    E --> F
-    F --> G{"恢复已有会话?"}
-    G -->|"是"| H["resume(): 换行结尾、rill.turn 结果、连续历史链"]
-    G -->|"否"| I["新会话"]
-    H --> J["buildSessionProjection(): 投影历史、读取保存的模型"]
-    I --> J
-    J --> K["runTurn: 当前系统消息 + 投影历史/摘要 + 本轮用户消息"]
-    K --> L["超预算时 planCompaction: findCutPoint + 摘要 + appendCompaction"]
-    L --> M["message_end 追加消息；finish 追加结果含 compaction"]
-    M --> N["close() 释放跨进程锁"]
+    A["terminal: --new-session / --session ID<br/>chat: 启动 --session 或每次发送"] --> B["execute: openSession(id, {cwd, workspace})"]
+    B --> C["directory(workspace): 绝对路径、与工作区分离、无链接、0700、文件 0600"]
+    C --> D{"传入会话 ID?"}
+    D -->|"否"| E["SessionManager.create()"]
+    D -->|"是"| F["SessionManager.findById()"]
+    E --> G["proper-lockfile.lock(file)"]
+    F --> G
+    G --> H{"恢复已有会话?"}
+    H -->|"是"| I["resume(): 换行结尾、rill.turn 结果、连续历史链"]
+    H -->|"否"| J["新会话"]
+    I --> K["buildSessionProjection(): 投影历史、读取保存的模型和上一回合指标"]
+    J --> K
+    K --> L["runTurn: 当前系统消息 + 投影历史/摘要 + 本轮用户消息"]
+    L --> M["超预算时 planCompaction: findCutPoint + 摘要 + appendCompaction"]
+    M --> N["message_end 追加消息；finish 追加结果含 usage 和 metrics"]
+    N --> O["finish 返回 SessionView；close() 释放锁"]
 ```
 
-## 4. 历史投影、模型选择与压缩切点
+## 4. 历史投影、模型选择、视图与压缩切点
 
-`openSession()` 取得锁后，在 [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/session.ts#L97-L116) 中调用 `manager.buildSessionProjection()`：
+`openSession()` 取得锁后，在 [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L149-L176) 中定义并调用 `build()`，它基于 `manager.buildSessionProjection()`：
 
 - 投影返回 `entries`、`messages` 和 `model`。`entries` 的每一项包含原始 `sourceEntry` 和它投影出的消息；Rill 保留 `sourceEntry`，因此历史条目仍有可引用的原始 ID，并且已经应用上下文编辑和已有压缩。
 - `history` 只收集 `sourceEntry.type === "message"` 产生的 `user`、`assistant` 和 `toolResult` 消息，并把消息投影到一个 `active` 数组。旧 `system` 消息不进入历史，当前系统指令仍来自本次调用的 `RILL_SYSTEM_PROMPT`。
 - 投影中的第一条 `compactionSummary` 被单独找出。返回给 `runTurn` 的 `history` 是 `convertToLlm(previous ? [previous, ...active] : active)`；有旧摘要时，Pi 会把摘要转换成一条带分隔说明的 `user` 消息放在活跃历史之前，否则直接返回 `active`。
-- `savedModel` 由投影的 `model` 记录拼成 `provider/id`。没有保存模型时它为空，终端继续按 `RILL_MODEL` 和默认模型选择。
+- `savedModel` 由投影的 `model` 记录拼成 `provider/id`。没有保存模型时它为空，继续按 `RILL_MODEL` 和默认模型选择。
+- `view` 是 `SessionView`：`id`、`revision`（当前叶节点 ID）、`savedModel`、`messages`、`summary`，以及从最后一条 `rill.turn` 自定义条目读取的 `usage`、`reason`、`elapsedMs`、`modelCalls`、`toolCalls`。`finish()` 会重新调用 `build()` 返回更新后的视图；`readSession()` 则在打开、读取视图后立即关闭锁。
+- `sessionHistory(view)` 是给聊天状态栏复用的纯函数：它把可选的 `summary` 转成 `compactionSummary` 再调用 `convertToLlm`，与 `runTurn` 使用的历史形态一致，因此状态栏的上下文估算能反映压缩摘要。
 
-[`planCompaction(keepRecentTokens)`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/session.ts#L117-L136) 只在 `context.ts` 判定需要压缩时被调用。它使用本次 `openSession()` 时的投影快照，不把本轮之后追加的消息混入旧历史：
+[`planCompaction(keepRecentTokens)`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L184-L203) 只在 `context.ts` 判定需要压缩时被调用。它使用本次 `openSession()` 时的投影快照，不把本轮之后追加的消息混入旧历史：
 
 1. 如果没有本回合写入的用户消息 ID，或 `history` 为空，返回 `undefined`，表示没有可压缩的早期回合。
 2. 用 Pi 的 `findCutPoint(history, 0, history.length, keepRecentTokens)` 找到第一个保留条目索引 `cut`；Pi 的切点可能落在某个回合中间，Rill 循环 `cut++`，直到 `history[cut].message.role === "user"` 为止，使保留的历史从完整的用户回合开始。
@@ -91,32 +100,37 @@ flowchart TD
 5. `preview(summary, tokensBefore)` 用新的 `compactionSummary` 加 `active.slice(cut)` 构造 `convertToLlm` 之后的近期历史，供 `context.ts` 在保存前检查压缩结果是否放得下。
 6. `save(summary, tokensBefore, usage)` 调用 `manager.appendCompaction(summary, firstKeptId, tokensBefore, undefined, false, usage)`，把摘要作为一条 `compaction` 条目追加到 JSONL，原始消息不被删除。
 
-`append()` 在追加用户消息时检查当前所选模型是否与投影时保存的模型不同；不同就先调用 `appendModelChange(provider, id)`，再调用 `appendMessage(message)`，并记住这次用户消息的条目 ID。其他消息直接追加，并设置 `answered = true`。
+`append()`（[session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L204-L214)）在追加用户消息时检查当前所选模型是否与投影时保存的模型不同；不同就先调用 `appendModelChange(provider, id)`，再调用 `appendMessage(message)`，并记住这次用户消息的条目 ID。其他消息直接追加，并设置 `answered = true`。
 
-`finish(turn, reason, compaction?)` 的行为是：
+[`finish()`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L215-L222) 的行为是：
 
-- 如果本回合没有写入用户消息，直接返回。
+- 如果本回合没有写入用户消息，直接返回 `undefined`。
 - 如果 `answered` 仍为 false，调用 `appendContextEdit(userId, null)`，把这条未回答的用户请求从后续模型上下文中排除，但保留原始记录。这里不能只看当前叶节点是否等于 `userId`，因为压缩条目可能已经追加在用户消息之后。
-- 追加一条 `custom` 类型的 `rill.turn` 条目，内容为 `{ turn, reason, compaction }`，放在模型上下文之外，供恢复前完整性检查和事后诊断。
+- 追加一条 `custom` 类型的 `rill.turn` 条目，内容为 `{ turn, reason, compaction, usage, elapsedMs, modelCalls, toolCalls }`，放在模型上下文之外，供恢复前完整性检查、状态栏和事后诊断。
+- 重新调用 `build()` 返回新的 `SessionView`，包含新叶节点 ID 作为 `revision`。
 
 ## 5. 回合如何写入和带回历史
 
-[`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/turn.ts#L28-L191) 的请求类型 `TurnRequest` 继承 `ModelRequest` 和 `ContextOptions`（[turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/turn.ts#L8-L11)）。除了 `model`、`sessionId`、`prompt`、`signal`，它还可以带 `systemPrompt`、`session`、`windowLimit` 和 `onMessage`；会话的 `history`、`append` 和 `planCompaction` 都通过 `session` 访问：
+[`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/turn.ts#L67-L246) 的请求类型 `TurnRequest` 继承 `ModelRequest` 和 `ContextOptions`（[turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/turn.ts#L10-L13)）。除了 `model`、`sessionId`、`prompt`、`signal`，它还可以带 `systemPrompt`、`session`、`windowLimit` 和 `onMessage`；会话的 `history`、`append` 和 `planCompaction` 都通过 `session` 访问：
 
-1. **恢复历史进入模型请求。** [`convertToLlm`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/turn.ts#L124-L129) 先过滤当前消息为四类合法角色并做拒绝文本脱敏，再调用 `budget.prepare(current, maxCalls - counts.modelCalls)`。`context.ts` 把 `session.history`（包含可能存在的旧摘要）插在 `current[0]` 系统消息之后、`current[1..]` 本轮消息之前，并按预算决定是否需要压缩。历史里的工具调用 ID 不加入本回合的 `ids`、`previous` 或 `refusals`，也不会占用本回合的工具预算。详见 [上下文预算与压缩](./context-compaction.md)。
-2. **新消息实时保存。** 事件回调在 `message_end` 时保存用户消息和经过同一个 `toolResult()` 脱敏的工具结果；助手消息只有在 `stopReason` 为 `stop` 或 `toolUse` 时才保存，并去掉 `diagnostics` 和 `errorMessage`。保存函数使用 `request.session?.append ?? request.onMessage`，追加失败时抛出固定的 `Could not save the session.`，`runTurn` 的 `catch` 会把这条错误继续抛出而不是替换成通用模型错误；终端因此输出 `Turn interrupted. Check the session and workspace before retrying.` 并以退出码 1 结束。
+1. **恢复历史进入模型请求。** [`convertToLlm`](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/turn.ts#L169-L174) 先过滤当前消息为四类合法角色并做拒绝文本脱敏，再调用 `budget.prepare(current, maxCalls - counts.modelCalls)`。`context.ts` 把 `session.history`（包含可能存在的旧摘要）插在 `current[0]` 系统消息之后、`current[1..]` 本轮消息之前，并按预算决定是否需要压缩。历史里的工具调用 ID 不加入本回合的 `ids`、`previous` 或 `refusals`，也不会占用本回合的工具预算。详见 [上下文预算与压缩](./context-compaction.md)。
+2. **新消息实时保存。** 事件回调在 `message_end` 时保存用户消息和经过同一个 `toolResult()` 脱敏的工具结果；助手消息只有在 `stopReason` 为 `stop` 或 `toolUse` 时才保存，并去掉 `diagnostics` 和 `errorMessage`。保存函数使用 `request.session?.append ?? request.onMessage`，追加失败时抛出固定的 `Could not save the session.`，`runTurn` 的 `catch` 会把这条错误继续抛出而不是替换成通用模型错误；`executeTurn()` 捕获后返回固定提示并以退出码 1 结束。
 
-保存失败不会静默继续，因为继续对话会产生一个不完整的会话文件。即使回合因取消、供应商错误、上下文超限或工具失败而结束，终端仍会调用 `session.finish()` 记录 `rill.turn` 结果（并带上 `compaction` 报告）；未回答的用户消息由上下文编辑排除，下一次恢复不会把它误当成新的用户指令。
+保存失败不会静默继续，因为继续对话会产生一个不完整的会话文件。即使回合因取消、供应商错误、上下文超限或工具失败而结束，`executeTurn()` 仍会调用 `session.finish()` 记录 `rill.turn` 结果（并带上 `compaction`、用量和指标）；未回答的用户消息由上下文编辑排除，下一次恢复不会把它误当成新的用户指令。
 
 ### 失败回合和旧工具请求怎样恢复
 
 消息在 `message_end` 时已经追加，不会等整个回合成功才落盘。一次 `write` 成功、下一次模型请求返回 503 或流在回复中途断开时，会话里已经保存了写入调用和配对的成功结果。重启后的请求会带上这对历史，但不会自动重放写入；即使调用者后来独立修改了文件，恢复请求也不会覆盖它。这里的“成功”只说明当时执行过，不能说明文件现在仍未变化。
 
-恢复时工具表完全按本次命令行参数重新建立，通常只有 `echo`。如果模型从历史推断之前的 `write` 权限仍然有效并发出调用，`checkBatch` 会按当前工具表阻断整批调用，Rill 返回配对的拒绝结果。因为 `write` 不在本轮的校验器集合中，事件统计把这条结果记为 `{"name":"unknown","status":"blocked"}`，`toolCalls` 不增加，回合以错误结束。模型可能在收到拒绝前就在流式文本中声称自己有写权限，所以不能只看 stdout；应检查退出码、stderr JSON 和实际文件。事故经过见 [事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/postmortem/003-historical-tool-permission.md)。
+恢复时工具表完全按本次调用或本次聊天启动的授权重新建立，通常只有 `echo`（聊天还有 `read`）。如果模型从历史推断之前的 `write` 权限仍然有效并发出调用，`checkBatch` 会按当前工具表阻断整批调用，Rill 返回配对的拒绝结果。因为 `write` 不在本轮的校验器集合中，`rill model` 的 `toolResults` 记为 `{"name":"unknown","status":"blocked"}`，`toolCalls` 不增加，回合以错误结束；`rill chat` 会把这条结果显示为 `Tool write · Denied`。模型可能在收到拒绝前就在流式文本中声称自己有写权限，所以不能只看 stdout 或回复文字；应检查退出码、stderr JSON、工具行和实际文件。事故经过见 [事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/postmortem/003-historical-tool-permission.md)。
+
+### 聊天中的并发会话
+
+`SessionView.revision` 让聊天可以判断自己看到的会话是否已经过期。每次发送都重新打开会话并取得锁，`start` 事件携带最新的 `session` 视图；如果 `revision` 与本地不同，`chat.ts` 先刷新屏幕上的历史再提交当前提示词。另一个进程正在写入时当前回合直接收到 `Session is busy` 提示；等锁释放后再次提交，聊天会看到对方新增的消息。`tests/chat.test.ts` 的竞争场景验证了这套行为。
 
 ## 6. 验证方式
 
-会话测试在 [tests/session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/tests/session.test.ts)，用独立子进程运行真实的 `./rill` 启动器，并在脚本化 `fetch` 中记录发往供应商的请求体，不需要真实 API Key：
+会话测试在 [tests/session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/session.test.ts)，用独立子进程运行真实的 `./rill` 启动器，并在脚本化 `fetch` 中记录发往供应商的请求体，不需要真实 API Key。交互式终端的会话行为在 [tests/chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/chat.test.ts) 和 [tests/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/chat-work.test.ts) 中用 tmux 伪终端验证：
 
 ```bash
 cd /root/Code/rill-agent
@@ -124,7 +138,7 @@ npm run typecheck
 npm test
 ```
 
-会话测试共有 13 个：
+会话语义相关的测试包括：
 
 - 重启后恢复正确的历史消息、工具调用与结果和模型选择；新会话不继承旧历史、系统指令或工作区授权；`--list-sessions` 返回会话和消息数；切换会话不会串入另一段对话。
 - 写入成功后下一次模型请求返回 503，或回复流在文本中途结束：回合以退出码 1 结束，已经保存的写入调用与成功结果保持配对；重启后即使再次授予写权限也不调用工具，外部独立修改的文件保持不变。
@@ -137,8 +151,9 @@ npm test
 - 摘要请求失败、取消、长度截断、空文本或压缩后仍超限时，不写入压缩条目、不替换原历史，下一次调用仍能从原记录继续。
 - 摘要请求本身放不下时在发送前拒绝；`RILL_CONTEXT_WINDOW` 非法时在联系模型前退出码 2；切换到目录中窗口更小的模型即使覆盖值更大也会触发压缩。
 - 第二次压缩基于当前活跃历史更新旧摘要，并尊重 `modelCalls` 与工具调用上限。
+- 聊天自动创建会话，`/new` 隔离历史，`/resume` 和 `--session` 恢复同一会话；另一个进程推进会话后刷新历史，切换供应商后拒绝直接发送并要求 `/resume`；恢复会话不继承写入授权。
 
-这些测试不需要真实模型或真实 API Key，验证了会话目录、锁、投影历史、压缩切点、失败回滚、“不继承旧指令与旧授权”、写入后失败不重放和历史工具请求被拒绝等边界。当前提交 `12a61d9` 上，`npm run typecheck` 通过，`npm test` 的 53 个测试全部通过，没有跳过。真实模型、重启和压缩的验收结果见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。
+这些测试不需要真实模型或真实 API Key，验证了会话目录、锁、投影历史、压缩切点、失败回滚、“不继承旧指令与旧授权”、写入后失败不重放、历史工具请求被拒绝和并发会话刷新等边界。当前提交 `65d732a` 上，`npm run typecheck` 通过，`npm test` 的 75 个测试全部通过，0 跳过。真实模型、重启和压缩的验收结果见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md) 和 [Phase 2 第二步日志](../journal/phase-2-step-2.md)。
 
 也可以用真实命令观察默认不保存与显式保存的区别：
 
@@ -148,17 +163,20 @@ npm test
 ./rill model --list-sessions
 ./rill model --session <完整ID> 'What did the echo tool return?'
 RILL_CONTEXT_WINDOW=8192 ./rill model --session <完整ID> 'What did we verify?'
+./rill chat --session <完整ID> --workspace <工作区目录>
 ```
 
-更完整的测试清单与限制见 [如何验证当前实现](../engineering/testing.md)。压缩会在保存会话超出输入预算时自动发生，摘要和压缩报告保存在 `compaction` 字段；没有会话的调用仍然只处理当前回合。Phase 1 的 Harness 验收已经完成，个人记忆和其他后续能力仍未实现。
+更完整的测试清单与限制见 [如何验证当前实现](../engineering/testing.md)。压缩会在保存会话超出输入预算时自动发生，摘要和压缩报告保存在 `compaction` 字段；`rill model` 没有会话的调用仍然只处理当前回合。Phase 1 的 Harness 验收已经完成，Phase 2 前两步已经实现，项目指令、Skills、MCP 和个人记忆仍未实现。
 
 ## 7. 自己阅读与思考
 
-- [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/session.ts#L24-L159)：对照 `directory()`、`resume()`、`openSession()`、`planCompaction()` 和 `finish()` 的文件系统检查、投影和压缩切点。
-- [terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/cli/src/terminal.ts#L25-L130)：看会话参数、模型优先级、`RILL_CONTEXT_WINDOW`、会话关闭和错误提示怎样接入命令行流程。
-- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/packages/agent/src/turn.ts#L93-L178)：看历史插入、预算调用、消息保存、脱敏和保存失败如何影响回合结果。
-- [session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/tests/session.test.ts#L58-L384)：看测试怎样重启启动器、检查请求体并验证压缩、失败恢复和历史工具拒绝。
-- [postmortem/003-historical-tool-permission.md](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/postmortem/003-historical-tool-permission.md)：看真实模型请求历史工具被拒绝的过程和回归测试。
+- [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/session.ts#L14-L228)：对照 `directory()`、`resume()`、`openSession()`、`build()`、`planCompaction()` 和 `finish()` 的文件系统检查、投影、视图和压缩切点。
+- [execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/execute.ts#L73-L120)：看会话参数、模型优先级、提供方检查、`session.finish()` 和锁释放怎样接入共享流程。
+- [terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/terminal.ts#L21-L108) 与 [chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/cli/src/chat.ts#L53-L452)：比较两个客户端如何选择、恢复和显示会话。
+- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/packages/agent/src/turn.ts#L137-L228)：看历史插入、预算调用、消息保存、脱敏和保存失败如何影响回合结果。
+- [session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/session.test.ts#L58-L384)：看测试怎样重启启动器、检查请求体并验证压缩、失败恢复和历史工具拒绝。
+- [chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/tests/chat.test.ts#L182-L253)：看两个进程如何竞争同一会话、刷新版本以及在切换供应商后阻止发送。
+- [postmortem/003-historical-tool-permission.md](https://github.com/carterwayneskhizeine/rill-agent/blob/65d732ab2523596b869bd5fdeb54d6da8dd7a9f2/postmortem/003-historical-tool-permission.md)：看真实模型请求历史工具被拒绝的过程和回归测试。
 - [context-compaction.md](./context-compaction.md)：继续阅读预算公式、投影切点和压缩失败路径。
 - [agent-tools.md](../api/agent-tools.md)：确认会话相关参数和 stderr JSON 字段。
 
@@ -169,5 +187,6 @@ RILL_CONTEXT_WINDOW=8192 ./rill model --session <完整ID> 'What did we verify?'
 3. 未得到回答的用户消息为什么要用上下文编辑排除，而不是直接从 JSONL 文件里删掉？这两种做法分别保留了哪些信息？
 4. 如果恢复的会话包含过去的 `write` 工具调用和结果，为什么下一次请求不需要重新授予 `--allow-write`？为什么模型知道文件已经被写过，却不能再次写入？
 5. 为什么 `planCompaction()` 要用投影的 `sourceEntry` ID 规划切点，而不是自己重新拼接消息列表？切点为什么必须推进到下一个 `user` 消息？
-6. 如果压缩成功后回复失败，`answered` 标志和 `finish()` 的上下文编辑分别怎样处理当前用户消息？`rill.turn` 中的 `compaction` 报告能提供哪些排查信息？
+6. 如果压缩成功后回复失败，`answered` 标志和 `finish()` 的上下文编辑分别怎样处理当前用户消息？`rill.turn` 中的 `compaction`、用量和指标报告能提供哪些排查信息？
 7. 一次写入成功后的下一请求失败，为什么重启不会重放写入，但仍不能假设文件还是当时的内容？如果模型随后请求了本轮未启用的 `write`，`toolResults` 会记录什么？
+8. `rill chat` 为什么用 `revision` 和 `expectedProvider` 两个不同的值做并发检查？如果只检查 `revision`，另一个进程切换模型后可能发生什么？

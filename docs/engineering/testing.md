@@ -37,7 +37,7 @@ packages/tools/test/tools.test.ts
 | 场景 | 断言内容 |
 |---|---|
 | 适配器边界（进程内） | `open()` 绑定打开时的密钥；调用方传入的系统提示词、两条历史消息和工具声明都进入发往供应商的请求体；即使之后环境变量被改写，Authorization 仍是打开时的密钥 |
-| 纯文本回复的两个供应商 | 文本流、用量、`modelCalls: 1`、`reason: "stop"`，且不依赖 Pi CLI 或记忆存储 |
+| 纯文本回复的两个供应商 | 文本流、用量、`modelCalls: 1`、`reason: "stop"` |
 | Ctrl+C 取消 | 收到首个文本增量后发 SIGINT，输出保留首段，退出码 130，`reason: "aborted"` |
 | provider 错误 | 401 响应包含假密钥和提示词，但 stderr 中只能看到通用错误，退出码 1 |
 | 缺少或空白密钥 | 不会回退到另一个供应商的密钥，输出 `Set <PROVIDER>_API_KEY`，不发起请求 |

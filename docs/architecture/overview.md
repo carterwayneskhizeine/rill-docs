@@ -4,7 +4,7 @@ title: 当前架构
 
 源码基线：[`23b6c69`](https://github.com/carterwayneskhizeine/rill-agent/tree/23b6c69b0e853c29d20278d4e88ccbc48d747e40)。
 
-当前仓库只保留独立的 Rill 终端和它依赖的库，旧的 Pi CLI、扩展、记忆存储和实验代码已经在 `303a156` 中移除。`package.json` 的运行时依赖只有 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema`；入口、包和测试各自负责一段职责：
+当前仓库由独立的 Rill 终端和它依赖的库组成。`package.json` 的运行时依赖是 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema`；入口、包和测试各自负责一段职责：
 
 ```mermaid
 flowchart TD
@@ -58,8 +58,8 @@ flowchart TD
 - **权限由代码执行，不靠提示词。** 工作区路径每次调用重新授权；Rill 在把路径交给 Pi 之前先用目录描述符逐段解析，并在 operations 内只操作已检查的文件句柄。Pi 的 `edit` 允许模糊匹配、Bash 默认会把超长输出写入宿主机临时文件，所以 Rill 在 Pi 计算差异前要求唯一字面匹配，并在传给 Pi 的输出处理器之前只保留受限的尾部输出。
 - **结果必须可验证。** `write` 和 `edit` 在重命名临时文件前检查原文件是否被并发修改（编辑会比较原文，写入会比较 inode 和 `ctimeNs`），完成后回读校验；这不能锁住最后一个检查到 `rename` 之间的另一个进程，但能发现执行期间的并发替换。回合结束时只要存在 `blocked` 或 `error` 的工具结果，即使模型最后正常 `stop`，回合也按错误处理并返回非零退出码。
 - **可选参数保持可选。** Pi 的严格采样（strict sampling）会把 `read` 的 `offset`、`limit` 和 `bash` 的 `timeout` 变成请求中必填且接受 `null` 的字段，与 Rill 对省略字段的校验不一致。Rill 在两个工具上设置 `constrainedSampling: false`，并保留本地严格校验；`tests/model-fetch.ts` 会检查发出请求的 `required` 列表，防止回归。详见 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/23b6c69b0e853c29d20278d4e88ccbc48d747e40/postmortem/002-optional-tool-arguments.md)。
-- **公开接口不足时使用最小适配层。** 复制源码已删除；只有当公开 API 缺少必须保留的安全行为时，才在 Rill 中保留薄包装，并记录原因。比如 `packages/tools/src/files.ts` 中的 `queueRoot()` 用一个位于非目录下的虚拟路径作为 Pi 变更队列的键，防止 Pi 在解析队列键时跟随工作区里的用户软链接；实际 I/O 仍只使用 `withFile` 固定住的描述符。
+- **公开接口不足时使用最小适配层。** 只有当公开 API 缺少必须保留的安全行为时，才在 Rill 中保留薄包装，并记录原因。比如 `packages/tools/src/files.ts` 中的 `queueRoot()` 用一个位于非目录下的虚拟路径作为 Pi 变更队列的键，防止 Pi 在解析队列键时跟随工作区里的用户软链接；实际 I/O 仍只使用 `withFile` 固定住的描述符。
 
 ## 当前尚未具备的能力
 
-`runTurn` 每次从一条新的 user 消息开始，消息和工具结果只保存在本次进程内。没有会话存储、恢复、上下文压缩或长期记忆；这些属于 Phase 1 的第 4–6 步及后续工作。详见 [开发日志](../journal/phase-1-step-3.md) 与 [npm 包迁移记录](../journal/phase-1-npm-packages.md)。
+`runTurn` 每次从一条新的 user 消息开始，消息和工具结果只保存在本次进程内。没有会话存储、恢复、上下文压缩或长期记忆；这些属于 Phase 1 的第 4–6 步及后续工作。详见 [开发日志](../journal/phase-1-step-3.md)。

@@ -26,9 +26,9 @@ description: 从真实代码学习 Agentic AI Systems
 | [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数与终端输出格式 |
 
 :::info 当前进度
-Phase 1 的第 1–3 步已经实现：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）以及显式授权的工作区工具（`read`、`write`、`edit`、`bash`）。不再需要旧的 Pi CLI 和记忆实验。
+Phase 1 的第 1–3 步已经实现：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）以及显式授权的工作区工具（`read`、`write`、`edit`、`bash`）。
 
-第 1–3 步现在直接使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema` 的 npm 公开接口；Rill 自己保留系统提示词、整批检查、权限边界、回合上限和失败判定。2026-12-27 的三次迁移提交删除了之前复制的 Agent Loop、类型定义和工具源码，细节见 [npm 包迁移记录](./journal/phase-1-npm-packages.md)。
+第 1–3 步直接使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent` 和 `@earendil-works/pi-schema` 的 npm 公开接口；Rill 自己保留系统提示词、整批检查、权限边界、回合上限和失败判定。
 
 第 4–6 步尚未实现：会话持久化与恢复、上下文组装与压缩、完整的 Harness 验收。当前每次调用都是一个全新回合，进程结束后不保留会话。
 :::

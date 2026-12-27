@@ -4,7 +4,7 @@ title: 工具循环如何工作
 
 源码基线：[`23b6c69`](https://github.com/carterwayneskhizeine/rill-agent/tree/23b6c69b0e853c29d20278d4e88ccbc48d747e40)。
 
-一次文本请求不需要循环，但模型一旦返回 `toolCall`，Harness 就要执行工具、把结果按调用 ID 配对写回，再发起下一轮请求。Rill 不再自己复制 Agent Loop，而是调用 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop`；Rill 的 `runTurn` 留在外层，负责本轮工具、系统消息、整批检查、次数上限、结果过滤和失败判定。本页从 `runTurn` 读到 Pi 公开接口的实际行为，再对照测试。
+一次文本请求不需要循环，但模型一旦返回 `toolCall`，Harness 就要执行工具、把结果按调用 ID 配对写回，再发起下一轮请求。Rill 调用 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop`；Rill 的 `runTurn` 留在外层，负责本轮工具、系统消息、整批检查、次数上限、结果过滤和失败判定。本页从 `runTurn` 读到 Pi 公开接口的实际行为，再对照测试。
 
 ## 1. 本轮的组成
 

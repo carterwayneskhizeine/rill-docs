@@ -4,7 +4,7 @@ title: 工作区工具与权限隔离
 
 源码基线：[`23b6c69`](https://github.com/carterwayneskhizeine/rill-agent/tree/23b6c69b0e853c29d20278d4e88ccbc48d747e40)。
 
-`echo` 只能证明工具循环能工作。真正让 Agent 检查、修改和验证文件，需要一组受控的文件与命令工具。现在 `read`、`write`、`edit`、`bash` 直接由 `@earendil-works/pi-coding-agent` 的工具工厂生成；Rill 不复制工具实现，而是通过 `operations` 注入自己的路径检查、写入流程、编辑匹配前检查和 Bubblewrap 沙箱。本页从命令行参数一路读到工具包装与测试。
+`echo` 只能证明工具循环能工作。真正让 Agent 检查、修改和验证文件，需要一组受控的文件与命令工具。`read`、`write`、`edit`、`bash` 由 `@earendil-works/pi-coding-agent` 的工具工厂生成；Rill 通过 `operations` 注入自己的路径检查、写入流程、编辑匹配前检查和 Bubblewrap 沙箱。本页从命令行参数一路读到工具包装与测试。
 
 ## 1. 授权入口
 
@@ -123,7 +123,7 @@ Rill 把一个有界的尾部结果通过 `onData` 交给 Pi，而不是让 Pi �
 
 `postmortem/002-optional-tool-arguments.md` 记录了一次真实问题：第一次用真实 DeepSeek 模型运行工作区回合时，模型写入文件后读取被阻止，重试后编辑和检查成功，但整个回合仍按失败返回。脚本化测试暴露了原因：Pi 对工具启用了严格采样（constrained sampling），把 `read` 的 `offset`、`limit` 和 `bash` 的 `timeout` 变成了请求中必填且接受 `null` 的字段，而 Rill 的本地校验接受省略字段、拒绝 `null`。
 
-修复方式是让 Rill 包装的 `read` 和 `bash` 都设置 `constrainedSampling: false`，同时保持自己的严格 Schema 和执行前校验。`tests/model-fetch.ts` 会在 `workspace` 场景检查真实发往供应商的 `tools[].function.parameters.required`：`read` 只能要求 `path`，`bash` 只能要求 `command`。这个测试在修复前会失败，现在通过。事故页面还记录了第二次真实回合：五个模型请求中写入、读取、编辑和 Bash 全部成功，独立字节比较确认了文件内容；其他供应商、真实故障注入和其他平台没有运行。
+修复方式是让 Rill 包装的 `read` 和 `bash` 都设置 `constrainedSampling: false`，同时保持自己的严格 Schema 和执行前校验。`tests/model-fetch.ts` 会在 `workspace` 场景检查真实发往供应商的 `tools[].function.parameters.required`：`read` 只能要求 `path`，`bash` 只能要求 `command`，防止回归。事故页面还记录了第二次真实回合：五个模型请求中写入、读取、编辑和 Bash 全部成功，独立字节比较确认了文件内容；其他供应商、真实故障注入和其他平台没有运行。
 
 ## 8. 一次完整的权限与数据流
 

@@ -34,7 +34,7 @@ flowchart TD
 - 工具失败或参数不合法时，回合最终不算成功，即使模型回复声称成功。MCP 调用在超时、断线、取消或协议错误后可能已经产生副作用，Rill 返回 `Outcome unknown`、结束回合并且不自动重试；恢复会话也不会重放旧调用。
 - 历史记录中出现过的工具调用不代表当前授权；模型可以请求本轮没有启用的工具，Rill 会按当前工具表拒绝并返回配对的拒绝结果。模型可能在拒绝前把错误说法流式写到 stdout，最终应以退出码、stderr JSON、工具行和实际文件为准。
 - 正常结束的回合之后，交互终端可以再用同一个模型发一次受限的“建议下一条消息”请求：只读近期用户和助手文本，不带工具、系统提示、项目指令或 Skill 正文，结果只填入编辑器，不自动发送也不保存。它不属于回合循环，失败或超时会静默忽略。
-- Phase 1 的 [Harness 验收](../engineering/harness-acceptance.md)已经完成，覆盖模型切换、跨重启编码任务、上下文压缩和失败恢复；Phase 2 的交互终端与建议、项目指令与 Skills、本地 MCP 工具已经完成，见 [第三步日志](../journal/phase-2-step-3.md) 和 [第四步日志](../journal/phase-2-step-4.md)；终端布局、模型密钥管理、思考档位和身份提示词见 [终端布局与模型管理日志](../journal/phase-2-terminal-and-identity.md)。第五步的 Harness 效率仍在进行，当前包含需 `RILL_HISTORY=1` 且已有摘要才启用的实验性 `history` 工具和发布任务比较，见 [第五步日志](../journal/phase-2-step-5.md)；个人记忆、后台任务和其他客户端还没有完成。
+- Phase 1 的 [Harness 验收](../engineering/harness-acceptance.md)已经完成，覆盖模型切换、跨重启编码任务、上下文压缩和失败恢复；Phase 2 的交互终端与建议、项目指令与 Skills、本地 MCP 工具已经完成，见 [第三步日志](../journal/phase-2-step-3.md) 和 [第四步日志](../journal/phase-2-step-4.md)；终端布局、模型密钥管理、思考档位和身份提示词见 [终端布局与模型管理日志](../journal/phase-2-terminal-and-identity.md)。Phase 3 第一步的 [前台保存任务](../walkthrough/saved-tasks.md) 使用 Pi Durable 管理生命周期、用 Linux `flock` 保证单写者，并在崩溃后重新读取文件证据恢复，见 [Phase 3 第一步日志](../journal/phase-3-step-1.md)。第五步的 Harness 效率仍在进行，当前包含需 `RILL_HISTORY=1` 且已有摘要才启用的实验性 `history` 工具和发布任务比较，见 [第五步日志](../journal/phase-2-step-5.md)；个人记忆、后台任务和其他客户端还没有完成。
 
 ## 常见概念
 

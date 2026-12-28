@@ -2,7 +2,7 @@
 title: MiniMax Code
 ---
 
-[MiniMax Code](https://github.com/MiniMax-AI/minimax-code) 是 Rill Phase 2 终端细化、项目资源加载和 Phase 3 任务协调的参考项目。Rill 的 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/docs/reference/minimax-code/README.md) 和 [技术报告笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/docs/reference/minimax-code/technical-report.md) 记录了阅读时的版本、公开包和源码入口；Rill 没有把 MiniMax Code 作为依赖，也没有运行它或复现它的性能数据。与 Pi 派生项目的并排比较见 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md)。
+[MiniMax Code](https://github.com/MiniMax-AI/minimax-code) 是 Rill Phase 2 终端细化、项目资源加载和 Phase 3 任务协调的参考项目。Rill 的 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/docs/reference/minimax-code/README.md) 和 [技术报告笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/docs/reference/minimax-code/technical-report.md) 记录了阅读时的版本、公开包和源码入口；Rill 没有把 MiniMax Code 作为依赖，也没有运行它或复现它的性能数据。与 Pi 派生项目的并排比较见 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md)。
 
 ## Rill 实际借鉴的部分
 
@@ -14,17 +14,17 @@ title: MiniMax Code
 - **项目指令与 Skills**：MiniMax Code 在 `packages/local-runtime/src/project/instructions.ts` 读取工作区根目录 `AGENTS.md` 并受 32 KiB UTF-8 预算限制，`packages/agent-modules/skills/src/registry.ts` 维护按作用域排序的 Skill 目录、诊断、缓存和目录监视，`agent-skill-preload.ts` 与工具调用复用同一个读取器；它还会记录会话已加载的 Skill，并据此再次启用工具或预加载正文。Rill 只采用这种按需披露的基本思路：`--trust-project` 控制项目指令和项目 Skill 的加载，系统提示词先放目录元数据，模型通过 `skill` 工具按名称读取正文和附件；Rill 只在本回合记录已加载名字以避免重复正文和检查附件请求，加载 Skill 不会增加任何工具或权限。实现见 [项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)。
 - **本地 MCP 工具**：MiniMax Code 的 `packages/agent-modules/mcp/src/runtime` 复用并池化 SDK 连接，管理传输和工具名分配；stdio 适配器从宿主环境启动并合并服务器设置，`local-runtime-v2` 的 MCP 服务解析项目和会话配置并把服务器工具映射到运行时名称。Rill 没有复用它的连接池，而是用 `@earendil-works/pi-mcp` 在每个回合启动一个新进程、只接受一份显式配置和很小的固定环境，因此每回合要重新握手和发现，但跨会话不保留空闲服务器，也不继承旧授权。实现见 [本地 MCP 工具](../walkthrough/mcp-tools.md)。
 - **Harness 效率**：Rill 第五步仍在进行，目前只有默认关闭的实验性 `history` 检索、较短摘要指令、只向摘要输入缩短旧的大 `read` 结果和可重复的发布任务比较；MiniMax Code 的工具输出处理、缓存友好上下文组装、流完整性和循环检测仍作为后续研究参考，没有被移植为默认行为。实现和测量边界见 [Phase 2 第五步日志](../journal/phase-2-step-5.md)。
-- **任务记录与恢复**：Rill Phase 3 第一步的 [`rill task`](../walkthrough/saved-tasks.md) 借鉴了 Pi Durable、Orca、GSD Pi 和 Batty 的记录形状（意图与结果、任务与 attempt 分离、未知结果、单 owner 和检查判定），而不是 Bunny 的工作线实现。MiniMax Code 的 workline、assignment queue 和 report batching 仍作为后续工作线与委派步骤的参考；Rill 当前任务只在命令行前台运行，没有后台协调器。
+- **任务记录与恢复**：Rill Phase 3 第一步的 [`rill task`](../walkthrough/saved-tasks.md) 采用已发布的 Pi Durable 管理任务生命周期，同时保留了从 Pi Durable、Orca、GSD Pi 和 Batty 学到的记录形状（意图与结果、任务与 attempt 分离、未知结果、单写者和检查判定），而不是 Bunny 的工作线实现。MiniMax Code 的 workline、assignment queue 和 report batching 仍作为后续工作线与委派步骤的参考；Rill 当前任务只在命令行前台运行，没有后台协调器。
 
 ## 尚未采用的参考方向
 
-[工程路线](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/docs/phase.md) 把这些方向列为后续计划或候选，不代表 Rill 已经实现：
+[工程路线](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/docs/phase.md) 把这些方向列为后续计划或候选，不代表 Rill 已经实现：
 
 - MiniMax Code 的 Pi 派生运行时和 TUI 引擎来自内嵌源码；Rill 目前只使用已发布的 `@earendil-works/pi-*` npm 包。
 - 程序化工具调用（PTC）仍被记录为效率研究参考，需要在 Rill 自己的有界工具调度和权限检查下单独评估。
-- Bunny 工作线和后台协调仍作为 Phase 3 后续步骤（后台 worker、工作线与委派）的参考；Rill 已完成的第一步只使用自己的前台任务记录和恢复。
+- Bunny 工作线和后台协调仍作为 Phase 3 后续步骤（后台 worker、工作线与委派）的参考；Rill 已完成的第一步使用基于 Pi Durable 的前台任务生命周期和恢复。
 - MiniMax Code 的公开 `@minimax-ai/code-sdk` 通过启动 `mcode exec` 客户端工作，适合评估为可选外部编码代理；它不会替代 Rill 的 Agent Loop 和任务记录。
 
 ## 学习建议
 
-阅读 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/docs/reference/minimax-code/README.md) 时对照 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md)、[建议下一条消息如何生成](../walkthrough/suggestions.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)、[本地 MCP 工具](../walkthrough/mcp-tools.md)和[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)，区分三类事实：MiniMax Code 源码里观察到什么、Rill 实际实现了什么、路线中仍只是计划什么。参考项目的性能数字是作者的评测结果，不是 Rill 的测量。
+阅读 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/docs/reference/minimax-code/README.md) 时对照 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md)、[建议下一条消息如何生成](../walkthrough/suggestions.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)、[本地 MCP 工具](../walkthrough/mcp-tools.md)和[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)，区分三类事实：MiniMax Code 源码里观察到什么、Rill 实际实现了什么、路线中仍只是计划什么。参考项目的性能数字是作者的评测结果，不是 Rill 的测量。

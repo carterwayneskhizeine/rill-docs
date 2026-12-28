@@ -1,67 +1,59 @@
 ---
-title: Phase 3 · 第 1 步：任务记录与恢复
+title: Phase 3 · 第 1 步：保存任务与恢复
 ---
 
-源码基线：[`b9d5071`](https://github.com/carterwayneskhizeine/rill-agent/tree/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2)。
+源码基线：[`265a373`](https://github.com/carterwayneskhizeine/rill-agent/tree/265a3732307ae1bd759eaad3ecb64c3f76d80b5d)。
 
-这一阶段实现 Phase 3 第一步：`rill task` 可以创建、列出、查看、运行、恢复和取消保存的任务，任务在命令行前台运行并复用现有 `executeTurn()`、工具和会话；新进程能判断上一次尝试实际改了什么，并在崩溃后安全继续而不重复已完成的写入。配套提交还包括更简短的身份介绍、Pi 生态调研与 Phase 3 规划，以及测试目录迁移到各 package 下。以下按实际代码和验证记录描述；命令用法见[快速开始](../getting-started.md#保存并继续一个任务rill-task)，实现细节见[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)。
+这一阶段实现 Phase 3 第一步：`rill task` 可以创建、列出、查看、运行、恢复和取消保存的任务。任务只在命令行前台执行，生命周期交给已发布的 `@earendil-works/pi-durable`（Pi Durable），Rill 保留命令行授权、工作区边界、写入与工具钩子、文件证据、会话修复、取消请求和单写者锁。每次 attempt 复用现有 `executeTurn()`、工具和会话；新进程能判断上一次尝试实际改了什么，并在崩溃后安全继续而不重复已完成的写入。命令用法见[快速开始](../getting-started.md#保存并继续一个任务rill-task)，实现细节见[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)。
 
-## 前置提交
+## 实现
 
-- [`8be2013`](https://github.com/carterwayneskhizeine/rill-agent/commit/8be2013309948366514633c6405d5bee18a49f3f) 调整系统提示词的身份段：一般介绍只报名字和几项帮助，模型、供应商、运行时或集成只在用户明确询问时提及；被问及模型时仍给出当前 `provider/model ID`，Orca 只在真实工具提供访问时才可描述为可用。身份测试和聊天脚本测试随提示词一起更新。
-- [`3410c95`](https://github.com/carterwayneskhizeine/rill-agent/commit/3410c95a06fd837397e1775eb19e86d423ba08d5) 在 `docs/reference` 增加 Pi 生态调研，比较 Pi Durable、oh-my-pi、harness-pi、Batty、Prime Agent、GSD Pi、Letta Code、OpenClaw、Orca、Pi-Harness 等项目的会话、压缩、工具、任务协调和记忆实现，并列出对 Rill 各阶段的参考优先级；没有安装、运行或引入这些项目。
-- [`8bfc66d`](https://github.com/carterwayneskhizeine/rill-agent/commit/8bfc66dd1dbbd04de259f76474cf9e67bdbaf2b6) 在 `docs/phase.md` 定义 Phase 3 的五个步骤和验收边界：第一步只做前台任务记录与恢复，后台 worker、工作线委派、外部编码代理和定时跟进都留到后续步骤。Phase 2 第五步的效率检查继续保持开放。
-- [`a6af62e`](https://github.com/carterwayneskhizeine/rill-agent/commit/a6af62e5ec161ad1cfa21e941b3b5c730cfef7ee) 把顶层 `tests/` 移到各 package 的 `test/` 目录：`packages/agent/test` 放会话、执行入口、界面和资源测试，`packages/ai/test` 放模型适配测试与脚本化 provider，`packages/cli/test` 放驱动 `./rill` 的终端、资源和 MCP 测试及共享辅助文件；`npm test` 和 `npm run typecheck` 改为匹配 `packages/*/test/*.ts`。
+### 任务数据库与命令
 
-## 已实现
+- 每个任务保存在 `~/.rill/tasks/<12 位十六进制 ID>.sqlite`，目录 `0700`、数据库及 WAL 等附属文件 `0600`，拒绝链接、硬链接、权限过宽和路径穿越。数据库 ID 是 request ID 的 SHA-256 前 12 位；没有显式 `--request-id` 时，Rill 对目标、工作区（或创建目录）和检查条件计算 `auto-<hash>`。创建前用目录 `flock` 串行化，在临时目录初始化闭合数据库后原子 `rename` 发布；相同请求返回已有任务，相同 ID 配不同内容拒绝且不改原文件。旧开发版本的 `.jsonl` 文件只列为 `legacy` 并保留其 request ID，不被解释或运行。
+- [`packages/agent/src/task.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/task.ts) 负责 SQLite 文件检查、创建与读取、`inspect()` 状态投影、Linux `flock` 单写者锁和 `.cancel` 标记。只读查看先在 `.view-*` 中做 SQLite 一致快照，再以只读 Durable Harness 读取，因此不运行任务、不计重启，也不改原数据库字节；表结构迁移只在第一次写入时发生。
+- [`packages/cli/src/task.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/task.ts) 提供 `create`、`list`、`show`、`run`、`resume`、`cancel`。属于其他命令的选项会被拒绝；`--workspace` 必须解析到创建时的目录；任务保存的工作区路径和检查命令需要在本次用 `--allow-write`、`--allow-bash`、`--trust-project` 等重新授权，检查命令必须再次精确授予。`run` 只启动 `pending` 任务，`resume` 只继续已有 attempt 的任务。
 
-### 任务存储与命令
+### Durable 任务与证据
 
-- [`packages/agent/src/task-store.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/task-store.ts) 只追加 `~/.rill/tasks/<ID>.jsonl`，记录为 `task`、`started`、`session`、`effect(intent/saved)`、`call(started/ended)`、`settled`、`accepted`、`cancel` 和 `finished`。每条记录写入前用 Pi Schema 校验，读取时再次校验并折叠出状态；跨记录约束防止同一 attempt 被结算或结束两次。任务目录 `0700`、文件 `0600`，拒绝链接和权限过宽。
-- 状态由记录和 owner 存活情况推导：`/proc/<pid>/stat` 的启动时间与 boot ID 决定 attempt 是否 `running`；缺少 `finished` 且 owner 已退出为 `interrupted`；未接受的不确定结果为 `unknown`；`cancel` 且无存活 attempt 为 `cancelled`。任务锁使用自己的 `mkdir` + token 目录锁，不运行刷新定时器；末尾残缺记录等待 200 ms 后报损坏，下一个写入者把残缺字节另存为 `.torn-` 文件；旧格式经注册的升级函数转换，第一次写入前保留 `.vN` 备份。
-- `createTask()` 用 `~/.rill/tasks.lock` 串行化重复提交：相同目标、工作区和检查条件返回已有任务（显式 `--request-id` 或内容派生的 `auto-<hash>`）；同一 ID 配不同内容，或无工作区任务从另一目录提交，会被拒绝且不写文件。`list` 把无法读取的任务标为 `damaged` 并给出文件路径和原因。
-- [`packages/cli/src/task.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/cli/src/task.ts) 提供 `create`、`list`、`show`、`run`、`resume`、`cancel`。属于其他命令的选项会被拒绝；`--workspace` 必须解析到创建时的目录；任务记录的 workspace/check 需要本次用 `--allow-write`、`--allow-bash`、`--trust-project` 等重新授权，检查命令必须再次精确授予。`run` 只启动 `pending` 任务，`resume` 只继续已有 attempt 的任务。
-
-### 写入记账与所有权
-
-- [`workspace.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/tools/src/workspace.ts) 的 `writeText()` 增加可选 `WriteCallHooks`：创建临时文件前报告预期内容和目标旧内容哈希，回读成功后报告 `saved`；[files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/tools/src/files.ts) 把钩子绑定到调用 ID，不传钩子时行为不变。
-- [`turn.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/turn.ts) 增加可选 `ToolJournal`：`beforeCall` 只在整批检查通过后运行并可拒绝调用，`afterCall` 对到达 `tool_execution_end` 的调用各运行一次。任务 runner 用它记录 `write`/`edit`/`bash` 的结束状态和 MCP 的开始/结束，并在 MCP 无结果时立即结算 `unknown`。任务记录写入失败时剩余批次的调用被拒绝，回合以 `Could not update the task record. Check the task file and workspace.` 结束。
-- 每次任务记录追加都在任务锁内确认最新未完成 attempt 属于本进程；[`execute.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/execute.ts) 的 `beforeSessionWrite` 在每次会话写入前做同样检查，避免旧进程迟到回复分叉新 owner 的会话。任务 attempt 的模型只来自本次 `--model`，不从链接会话继承保存的模型。
+- [`packages/agent/src/task-phase.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/task-phase.ts) 定义一个 `rill.task` 版本的带阶段任务：根会话拥有任务，`start`/`recover` 都调用 `work()`，在调用模型前提交新 attempt 和检查点；结果为 `passed` 时提交指向该 attempt 的 `completed` 终态，否则提交休眠状态和新的 `Continue` 信号键。每次提交把检查点/终态与证据文档写入同一个 SQLite 事务。Rill 不提交 Durable 模型请求，不创建 `pi.generation` 或 `pi.tool` 任务，attempt 直接调用 `executeTurn()`。
+- [`packages/agent/src/task-evidence.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/task-evidence.ts) 定义输入与证据 Schema、工具日记、效果比较和恢复结果文本。证据保存 attempt 编号、时间、会话 ID、文件效果哈希与临时文件名、调用状态和 MCP 参数指纹、回合用量摘要、检查结果和 outcome；不保存模型文本、工具原始参数或命令输出。
+- [`packages/tools/src/workspace.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/tools/src/workspace.ts) 的 `writeText()` 支持可选 `WriteCallHooks`：创建临时文件前报告旧内容哈希、预期内容哈希和临时文件名，替换前调用 `beforeReplace` 再检查取消与锁，回读成功后才报告 `saved`。[`turn.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/turn.ts) 的可选 `ToolJournal` 在整批检查通过后、工具执行前记录或拒绝调用，在 `tool_execution_end` 时保存结果再送回模型；不传钩子的普通客户端行为不变。
+- 一次 attempt 期间，`journal()` 拒绝在前一个未完成写入或未解决疑问之后继续调用；`intent` 拒绝重复已成功且内容相同的写入，也拒绝目标在恢复后被外部修改的写入；已完成的 MCP 调用按参数指纹阻止跨 attempt 重复。`beforeReplace` 和会话写入前检查会在 `rename` 或追加会话前发现取消请求和锁被替换。
 
 ### 恢复、取消与判定
 
-- `resume` 先等旧会话锁（被 SIGKILL 的锁约 10 秒后过期，最多重试 12 秒），在持有会话锁时删除记录中登记的 `.rill-*` 临时文件并运行已授权的检查命令；随后在任务锁内重新确认任务未被取消或改写，用一次读取得到的文件证据同时完成效果判定、`--expect` 校验和会话修复。三条判定规则把当前文件分为 `applied`、`not-applied` 或 `unknown`；不可读文件记录 `unknown` 和空观察值。
-- [`session.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/session.ts) 增加 `withSessionRepair()`、`hasSessionFile()` 和 `waitForSessionLock()`：修复被中断的会话时补上缺失的 `toolResult`、排除未获回复的用户提示、追加错误收尾结果；会话已经是干净的回合结尾时不重复写入。`openSession()` 的锁文件系统视图记录本进程设置过的锁目录时间，避免被接管的旧进程退出时删除新 owner 的会话锁。
-- 取消记录由运行中的进程在 500 ms 轮询或下一次调用前响应，并在同一批记录里结算正在进行的写入后结束 attempt；owner 已退出时取消命令直接完成 attempt 并说明未检查中断的文件操作。`resume` 中检查通过可以在不联系模型的情况下直接完成；存在未接受的 `unknown` 时退出 1 且不领取新 attempt，`--accept-unknown` 才继续。模型文本不参与判定，检查通过才为 `complete`。
-- 事故 [`008-task-recovery.md`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/postmortem/008-task-recovery.md) 记录了恢复时先读文件、后等锁导致的错误结论，以及取消已结束 attempt 时错误领取新 attempt 的两个问题；当前实现在锁等待和检查命令之后才读取最终证据，并在任务锁内同时检查记录序号和取消状态。
+- `resume` 在会话锁等待和检查命令之后读取最终文件证据，并把同一组观察用于效果判定、`--expect` 校验和会话修复。三条规则把当前文件判为 `applied`、`not-applied` 或 `unknown`；不可读的当前文件记录 `unknown` 和空观察值。检查通过时可以在不联系模型的情况下完成；存在未接受的 `unknown` 时退出 1 且不领取新 attempt，`--accept-unknown` 才继续。
+- [`session.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts) 提供 `withSessionRepair()`、`hasSessionFile()` 和 `waitForSessionLock()`：修复被中断的会话时允许未收尾的会话通过，但仍检查换行结尾、会话 ID 和连续历史链；给没有结果的工具调用补上来自恢复观察的 `toolResult`，用上下文编辑排除未获回复的用户提示，再追加 `reason: "error"` 的恢复结果。会话已经是干净的回合结尾时不重复写入；会话修复失败时任务证据不会提交。
+- 写进程在整个可写 Harness 生命周期持有数据库 `flock`，内核在进程退出（包括 SIGKILL）时释放，暂停的进程仍保持锁；查看者不代替写者恢复存储中的活动记录。取消命令写 `<ID>.sqlite.cancel` 标记并最多等待 12 秒锁；运行中的写者每 100 ms 及在工具、替换、会话写入边界检查标记，调用 `abortTask`，由 Durable `abort` 处理器提交 `cancelled` 和 `aborted` 终态。若写者未响应，标记保留给下一个写者处理；取消后任务不能再恢复。Ctrl+C 只结束当前 attempt，退出码 130，可再 `resume`。
+- 前台客户端等待终态或不同 checkpoint 键的休眠状态，不把 Durable 保存新信号时重新发布的旧休眠状态当成恢复完成（[事故 009](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/009-durable-resume.md)）。恢复在锁等待和命令之后才读文件，避免使用过期证据（[事故 008](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/008-task-recovery.md)）。
 
 ## 验证记录
 
-在 `b9d5071` 上（Linux、Node 26.15.1、tmux、Bubblewrap）运行的验证：
+在 `265a373` 上（Linux、Node 26.15.1）运行的验证：
 
 ```text
 npm run typecheck       通过
-npm test                181 个测试通过（0 失败，0 跳过）
-bash scripts/check      477 个源码仓库文档链接通过
-git diff --check        通过
+npm test                171 个测试通过（0 失败，0 跳过，168.2 秒）
 ```
 
-任务相关自动测试包括 `task-store.test.ts` 的存储与锁测试、`task.test.ts` 的真实启动器与 SIGKILL 崩溃点测试，以及 `task-owner.test.ts` 的在进程内接管测试；仓库提交 `b9d5071` 还记录了对事故 008 两个场景的失败复现与修复后重跑。真实模型实测记录在源码仓库 `docs/evaluation.md` 与提交消息中：`packages/cli/test/task.live.ts` 使用 `opencode-go/deepseek-v4.1-flash` 完成三行文件的保存任务，最后一次运行 3 次请求、2 次工具调用、4,186 token、12.4 秒；默认模型运行示例也在 3 次请求、2 次工具调用后退出 0，Ctrl+C 中断后 `resume` 能继续并完成。本次文档更新没有重新发起付费模型请求。
+任务相关自动测试包括 [packages/agent/test/durable.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/durable.test.ts) 的数据库、迁移、损坏、权限和 MCP 指纹测试，以及 [packages/cli/test/task.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/task.test.ts) 启动真实 `./rill task`、通过脚本化 provider 在写入各阶段 SIGKILL、恢复等待期间修改文件、并发 `resume`、取消、挂起写者和 MCP 中断/超时的测试。源码仓库 `docs/evaluation.md` 记录同一批验证的对照：完整套件 171 个通过；真实 `task.live.ts` 使用 `opencode-go/deepseek-v4.1-flash` 完成三行清单，回合 7,266 ms、`run` 命令 10,540 ms，3 次模型请求、2 次工具调用、4,068 token（1,599 input、165 output、2,304 cache reads，无 cache write）。本次文档更新重新运行了离线检查，没有发起付费模型请求，也没有重新运行实时测试。
 
 ## 局限与未验证部分
 
 - 任务只在启动它的命令行前台执行；后台 worker、任务队列、工作线委派、外部编码代理和定时跟进仍是后续步骤。任务完成不等于无人值守执行。
-- owner 存活判断读取 Linux `/proc`，任务锁和文件锁的接管行为只在本地 Linux 文件系统上测试；共享文件系统、PID namespace、断电或其他操作系统未验证。
-- 文件证据读取与外部程序写入之间没有强制互斥：Rill 自己的锁只协调 Rill 进程。恢复报告描述的是读取时的内容，之后仍可能被外部程序修改。
-- 取消正在运行的 attempt 依赖最多 500 ms 的轮询和任务锁检查；文件系统挂起或进程停止响应时，不能保证立即停止。取消后任务为终态，不能恢复。
-- `task.live.ts` 只覆盖一个真实模型和一个合成任务；没有对多种模型、长时间任务或真实故障注入做统计性验证。
+- 已验证的故障是进程死亡；SQLite 使用 WAL 和默认同步级别，机器断电可能丢失最近的提交。共享或网络文件系统、PID namespace 和其他操作系统未验证。
+- 每个只读查询都会复制一份 SQLite 一致快照，磁盘空间和时间随数据库大小增长。文件证据读取与外部程序写入之间没有强制互斥：恢复报告描述的是读取时的内容，之后仍可能被外部程序修改。
+- 取消请求最多等待 12 秒写者退出；写进程被暂停或文件系统挂起时，命令会报告请求挂起而不能保证立即停止。取消不能撤销已经完成的写入或撤回已发给 MCP 的请求。
+- 旧开发版本的 `.jsonl` 任务只被识别为 `legacy`，没有自动转换；不确定的外部效果仍需用户用 `--accept-unknown` 明确接受。
+- `task.live.ts` 只覆盖一个真实模型和一个合成任务；没有对多种模型、长时间任务、真实故障注入或断电做统计性验证。
 
 ## 留下来的经验
 
-1. **记录意图和结果，但由文件本身作证。** 在写入前保存旧内容哈希、写入后保存 `saved`；崩溃后只在能重新读到文件时才下结论，读不到就是 `unknown`，不用“应该已经写了”猜测。
-2. **锁的顺序决定证据是否过期。** 读取文件必须发生等锁、清理和检查之后，并在同一把任务锁内用于判定、追加记录和会话修复（事故 008）。
-3. **所有权检查要能识别“同一 attempt 的旧进程”。** 只比较 attempt 编号和结束状态会漏掉取消、接管等页面变化；每次追加前比较当前记录状态，并在会话写入前再检查一次。
-4. **记录文件保持可推导，命令保持可拒绝。** 状态从不直接写入文件，所有命令都能从追加日志重建；损坏、未知格式、残缺尾部和不匹配的 request ID 都明确拒绝，而不是尽力清理。
-5. **复用 harness，而不是并行实现第二套。** 任务 attempt 直接调用 `executeTurn()`、现有工具和会话，只通过可选钩子（`WriteHooks`、`ToolJournal`、`onOpen`、`beforeSessionWrite`）接入记录，普通终端行为保持不变。
+1. **复用已有的持久任务运行时，只保留 Rill 独有的边界。** Pi Durable 提供状态机、checkpoint、信号、等待、终态和事务提交；权限、工作区隔离、文件名/内容证据、会话修复和取消语义仍由 Rill 实现并测试，普通 `rill model` 和 `rill chat` 不依赖 Durable。仓库工程规范第 9 条要求先检查现有依赖和已发布包的公开接口，再写新的机制。
+2. **效果由文件本身作证，未知结果必须显式处理。** 在写入前保存旧内容哈希，写入后保存 `saved`；崩溃后只按当前字节与预期/旧内容比较得出 `applied`、`not-applied` 或 `unknown`，两个不可读值不能证明相等，未接受的 `unknown` 阻止继续。
+3. **锁的顺序决定证据是否过期，信号等待要看接收方的决定。** 读取文件必须在等待会话锁和运行检查之后（事故 008）；调用 `signal()` 只确认信号送达，必须等任务提交新的检查点或终态后才能关闭 Harness（事故 009）。
+4. **单写者交给内核锁，查看者用一致快照。** 进程退出时内核释放 `flock`，暂停的进程不会按超时被抢锁；只读查看复制 SQLite 备份并只读打开，不触发迁移、调度或重启计数。
+5. **取消、幂等和判定都放在程序代码里。** 取消通过标记文件和 Durable `abort` 提交终态；重复提交由 request ID 和完整内容比较去重；重复 MCP 调用由参数指纹阻止；任务是否完成只由 `--expect` 与再次授权的 `--check` 决定，模型文本不参与。
 
-继续阅读：[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)、[快速开始](../getting-started.md)、[工具循环如何工作](../walkthrough/tool-loop.md)、[如何验证当前实现](../engineering/testing.md) 和 [终端布局与模型管理日志](./phase-2-terminal-and-identity.md)。
+继续阅读：[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)、[快速开始](../getting-started.md)、[工具循环如何工作](../walkthrough/tool-loop.md)、[如何验证当前实现](../engineering/testing.md) 和 [Pi 生态与派生 Harness 调研](../references/pi-ecosystem.md)。

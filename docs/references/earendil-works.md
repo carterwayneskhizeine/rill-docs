@@ -2,7 +2,7 @@
 
 `@earendil-works` npm scope 和 [GitHub 组织](https://github.com/earendil-works) 发布 Pi 及相关项目。Pi 的主要代码集中在 [monorepo](https://github.com/earendil-works/pi)，另外一些 Pi 包从独立仓库发布。本页整理这些包、仓库和入口，方便后续 Harness 开发时先查找已有能力，再决定是否自己实现。信息在 2026-12-27 对照 npm 和 GitHub 核对。
 
-出现在本页不代表 Rill 选择了该包。[系统架构](../architecture/overview.md)记录 Rill 实际复用的部分，[参考项目](./index.md)记录 Pi 等项目的源码阅读笔记；2026-12-28 的 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md) 比较了这些包和派生项目在 Rill 各阶段的作用。
+出现在本页不代表 Rill 选择了该包。[系统架构](../architecture/overview.md)记录 Rill 实际复用的部分：目前包括 `pi-ai`、`pi-agent-core`、`pi-coding-agent`、`pi-tui`、`pi-schema`、`pi-mcp`、`pi-durable` 和 `chord`；[参考项目](./index.md)记录 Pi 等项目的源码阅读笔记；2026-12-28 的 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md) 比较了这些包和派生项目在 Rill 各阶段的作用。
 
 ## 入口
 
@@ -27,10 +27,10 @@ npm scope 里也包含与 Pi 无关的项目，包括 Elanor UI 组件和设计�
 | `@earendil-works/pi-schema` | [`packages/schema`](https://github.com/earendil-works/pi/tree/main/packages/schema) | 不使用 eval 的 JSON Schema 校验：支持 2020-12 和 draft 7，编译为普通闭包。 |
 | `@earendil-works/pi-mcp` | [`packages/mcp`](https://github.com/earendil-works/pi/tree/main/packages/mcp) | 供 Pi 和其他应用使用的独立 Model Context Protocol 客户端。Rill 用它实现[本地 stdio MCP 工具](../walkthrough/mcp-tools.md)。 |
 | `@earendil-works/pi-telemetry` | [`packages/telemetry`](https://github.com/earendil-works/pi/tree/main/packages/telemetry) | 供应商中立的遥测协议和类型化 Schema 工具。 |
-| `@earendil-works/pi-durable` | [`packages/durable`](https://github.com/earendil-works/pi/tree/main/packages/durable) | Pi 的持久化对话、任务和文档运行时。 |
+| `@earendil-works/pi-durable` | [`packages/durable`](https://github.com/earendil-works/pi/tree/main/packages/durable) | Pi 的持久化对话、任务和文档运行时。Rill 用它管理每个保存任务的 `rill.task` 生命周期、证据文档和 SQLite 事务。 |
 | `@earendil-works/pi-env` | [`packages/env`](https://github.com/earendil-works/pi/tree/main/packages/env) | Pi Durable 的远程执行环境：通过 SSH 部署的小型守护进程及其执行客户端。 |
 | `@earendil-works/pi-codemode` | [`packages/codemode`](https://github.com/earendil-works/pi/tree/main/packages/codemode) | 沙箱化 JavaScript 执行，唯一能力是调用注入的工具。 |
-| `@earendil-works/chord` | [`packages/chord`](https://github.com/earendil-works/pi/tree/main/packages/chord) | 跨进程的应用对象运行时：契约、文档、存储、链接、热重载插件以及 HTTP、Web 和终端客户端。 |
+| `@earendil-works/chord` | [`packages/chord`](https://github.com/earendil-works/pi/tree/main/packages/chord) | 跨进程的应用对象运行时：契约、文档、存储、链接、热重载插件以及 HTTP、Web 和终端客户端。Rill 通过它的 `context` 入口提供 Pi Durable 使用的显式上下文。 |
 | `@earendil-works/pi-roam` | [`apps/roam`](https://github.com/earendil-works/pi/tree/main/apps/roam) | Pi Roam：每人的 Pi，包含服务端、`pi-roam` 命令和 API 插件。 |
 | `@earendil-works/pi-evals` | [`packages/evals`](https://github.com/earendil-works/pi/tree/main/packages/evals) | Pi 的评测框架。它在 monorepo 中是私有包，没有发布到 npm。 |
 

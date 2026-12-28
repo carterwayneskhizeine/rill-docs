@@ -183,7 +183,7 @@ MD
 
 ## 保存并继续一个任务：`rill task`
 
-会话保存对话，`rill task` 额外保存目标、工作区和检查条件，以及每次运行对文件做了什么。任务保存在 `~/.rill/tasks/`，命令在启动它的终端前台运行；进程崩溃或按 Ctrl+C 后，新进程可以通过 `resume` 读取文件判断旧尝试的结果，不重复已经完成的写入。实现见[保存的任务与崩溃恢复](./walkthrough/saved-tasks.md)。
+会话保存对话，`rill task` 额外保存目标、工作区和检查条件，以及每次运行对文件做了什么。每个任务保存在 `~/.rill/tasks/` 下独立的 SQLite 数据库中，命令在启动它的终端前台运行；需要 Linux、Node 内置 SQLite 和 util-linux 的 `/usr/bin/flock`。进程崩溃或按 Ctrl+C 后，新进程可以通过 `resume` 读取文件判断旧尝试的结果，不重复已经完成的写入。实现见[保存的任务与崩溃恢复](./walkthrough/saved-tasks.md)。
 
 ```bash
 demo=$(mktemp -d)
@@ -204,9 +204,9 @@ read -r -p 'Task ID: ' id
 cat "$demo/out.txt"
 ```
 
-如果任务还在运行或已被中断，`rill task cancel ID` 会将其置为 `cancelled` 终态；对已经 `complete` 的任务执行取消会被拒绝（退出码 2）。
+如果任务还在运行或已被中断，`rill task cancel ID` 会请求将其置为 `cancelled` 终态，并等待写进程确认结果；如果写进程被暂停、无法在等待时间内响应，命令会报告取消请求已记录，标记保留，由下一个写进程处理，可用 `rill task show ID` 查看终态收据。对已经完成、取消或终止的任务执行取消会被拒绝（退出码 2）。
 
-任务记录不保存 API 密钥、模型文本或工具输出：密钥每次从环境变量或 `~/.rill/auth.json` 读取，transcript 留在链接的会话文件中。`--expect` 的内容与目标会按原样保存，不要把秘密写进任务目标或期望内容。完整的状态表、恢复规则和限制见[保存的任务与崩溃恢复](./walkthrough/saved-tasks.md)。
+任务数据库不保存 API 密钥、模型文本或工具输出：密钥每次从环境变量或 `~/.rill/auth.json` 读取，transcript 留在链接的会话文件中。`--expect` 的内容与目标会按原样保存在任务输入中，不要把秘密写进任务目标或期望内容。完整的状态表、恢复规则和限制见[保存的任务与崩溃恢复](./walkthrough/saved-tasks.md)。
 
 ## 保存并继续一个编码任务
 
@@ -239,4 +239,4 @@ npm run typecheck
 npm test
 ```
 
-当前提交 `b9d5071` 上有 181 个测试，全部通过，0 跳过。测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`；测试使用脚本化网络响应或本地 stdio 测试服务器，不需要真实 API Key。它们会启动真实的 `./rill` 启动器，用假网络响应检查默认身份与系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、推理档位、本地密钥存储与遮盖、会话文件完整性、上下文预算、压缩、实验性 `history` 工具及其分页和来源限制、共享回合入口、项目指令与 Skills、MCP 工具、保存任务的记录/崩溃恢复/所有权/取消，以及在 tmux 伪终端中的交互式聊天、状态栏与 `/status`、思考与工具区块、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，没有 `strace` 时相关跟踪测试跳过，其余测试仍会运行。`packages/cli/test/chat.live.ts`、`resources.live.ts`、`mcp.live.ts`、`context.live.ts`、`identity.live.ts`、`thinking.live.ts` 和 `task.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行；其中 `context.live.ts` 支持先用 `RILL_HISTORY=0` 再以 `RILL_HISTORY=1` 比较发布任务。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启、压缩、发布任务和保存任务的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)、[Phase 2 第三步日志](./journal/phase-2-step-3.md)、[第四步日志](./journal/phase-2-step-4.md)、[第五步日志](./journal/phase-2-step-5.md)、[终端布局与模型管理日志](./journal/phase-2-terminal-and-identity.md) 和 [Phase 3 第一步日志](./journal/phase-3-step-1.md)。
+当前提交 `265a373` 上有 171 个测试，全部通过，0 跳过。测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`；测试使用脚本化网络响应或本地 stdio 测试服务器，不需要真实 API Key。它们会启动真实的 `./rill` 启动器，用假网络响应检查默认身份与系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、推理档位、本地密钥存储与遮盖、会话文件完整性、上下文预算、压缩、实验性 `history` 工具及其分页和来源限制、共享回合入口、项目指令与 Skills、MCP 工具、保存任务的 Durable SQLite 数据库/单写者锁/崩溃恢复/取消，以及在 tmux 伪终端中的交互式聊天、状态栏与 `/status`、思考与工具区块、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，没有 `strace` 时相关跟踪测试跳过，其余测试仍会运行。`packages/cli/test/chat.live.ts`、`resources.live.ts`、`mcp.live.ts`、`context.live.ts`、`identity.live.ts`、`thinking.live.ts` 和 `task.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行；其中 `context.live.ts` 支持先用 `RILL_HISTORY=0` 再以 `RILL_HISTORY=1` 比较发布任务。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启、压缩、发布任务和保存任务的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)、[Phase 2 第三步日志](./journal/phase-2-step-3.md)、[第四步日志](./journal/phase-2-step-4.md)、[第五步日志](./journal/phase-2-step-5.md)、[终端布局与模型管理日志](./journal/phase-2-terminal-and-identity.md) 和 [Phase 3 第一步日志](./journal/phase-3-step-1.md)。

@@ -2,7 +2,7 @@
 title: 上下文预算与压缩
 ---
 
-源码基线：[`b9d5071`](https://github.com/carterwayneskhizeine/rill-agent/tree/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2)。
+源码基线：[`265a373`](https://github.com/carterwayneskhizeine/rill-agent/tree/265a3732307ae1bd759eaad3ecb64c3f76d80b5d)。
 
 默认调用只有当前回合，不需要考虑历史长度；一旦使用 `rill model --new-session`、`--session ID` 或 `rill chat`，同一会话的历史会随着回合增加。本页从参数入口读到 `context.ts` 的预算计算和 `session.ts` 的会话投影，再看 Rill 如何用 Pi 生成摘要、限制摘要输入、实时上报压缩状态、保存检查点，以及哪些超限情况会拒绝继续。当前系统提示词还可能包含项目指令、Skill 目录和手动选中的 Skill 正文，工具声明还可能包含 `skill`、默认关闭的实验性 `history` 和 MCP 工具；这些都在每次请求前一起估算。完整的会话目录、锁和恢复规则见 [会话保存与恢复](./saved-sessions.md)，资源与 MCP 的加载规则见 [项目指令与 Skills](./project-instructions-and-skills.md) 和 [本地 MCP 工具](./mcp-tools.md)。
 
@@ -10,9 +10,9 @@ title: 上下文预算与压缩
 
 长会话恢复时，如果把全部历史原样发给供应商，可能超过模型的上下文窗口，直到请求失败才发现。Rill 在每次准备模型请求时（包括工具批次执行后的下一次请求）先估算当前上下文，再决定直接发送、压缩更早的历史，或者停止回合。
 
-入口已经移到共享的 [`contextWindowLimit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/execute.ts#L86-L91)：环境变量 `RILL_CONTEXT_WINDOW` 可以传入一个正的安全整数，用来降低本次调用的窗口；格式不合法会在打开工作区、会话或联系模型前以退出码 2 结束。`rill model` 和 `rill chat` 都通过 `executeTurn()` 把它作为 `windowLimit` 传给 `runTurn`，聊天页脚和 `/status` 也使用同一个值计算预算显示。
+入口已经移到共享的 [`contextWindowLimit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/execute.ts#L85-L92)：环境变量 `RILL_CONTEXT_WINDOW` 可以传入一个正的安全整数，用来降低本次调用的窗口；格式不合法会在打开工作区、会话或联系模型前以退出码 2 结束。`rill model` 和 `rill chat` 都通过 `executeTurn()` 把它作为 `windowLimit` 传给 `runTurn`，聊天页脚和 `/status` 也使用同一个值计算预算显示。
 
-[`contextLimits()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L36-L41) 从目录中选中的模型读取 `contextWindow` 和 `maxTokens`，再计算：
+[`contextLimits()`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L36-L41) 从目录中选中的模型读取 `contextWindow` 和 `maxTokens`，再计算：
 
 ```text
 window      = min(model.contextWindow, RILL_CONTEXT_WINDOW 或 Infinity)
@@ -28,11 +28,11 @@ inputLimit  = window - outputLimit - margin
 
 这些数字会写进结果 JSON 的 `context` 字段。估算不是供应商的实际 tokenizer，误差可能来自模型、工具声明和编码方式，因此 `margin` 只是余量而不是保证；真正可用的预算仍以供应商返回的 usage 或错误为准。
 
-[`contextSnapshot()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L50-L61) 把同一套 `contextLimits()` 和 `estimate()` 暴露给聊天界面。它接收完整的当前系统消息加投影后的会话历史，返回 `limits`、估算 `tokens`、`windowPercentLeft` 和 `inputPercentLeft`；没有内容时百分比为 `undefined`，不会伪造一个满预算状态。`chat.ts` 用与真实回合相同的 `buildTurnSystemPrompt()`、工具声明和 `sessionHistory()` 组出这份输入，只在 `ModelAdapter.capabilities()` 能提供窗口和输出上限时调用它。聊天页脚只显示输入预算剩余比例（`Context 45% left`，窄屏为 `Ctx 45%`）；`/status` 的 `formatContext()` 才分别列出 `Context window … left · input budget … left`，对应总窗口和输入预算，避免把二者混为一谈。`packages/agent/test/interface.test.ts` 验证了 `contextSnapshot()` 的边界以及页脚和 `/status` 在宽窄终端中的文案。
+[`contextSnapshot()`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L50-L61) 把同一套 `contextLimits()` 和 `estimate()` 暴露给聊天界面。它接收完整的当前系统消息加投影后的会话历史，返回 `limits`、估算 `tokens`、`windowPercentLeft` 和 `inputPercentLeft`；没有内容时百分比为 `undefined`，不会伪造一个满预算状态。`chat.ts` 用与真实回合相同的 `buildTurnSystemPrompt()`、工具声明和 `sessionHistory()` 组出这份输入，只在 `ModelAdapter.capabilities()` 能提供窗口和输出上限时调用它。聊天页脚只显示输入预算剩余比例（`Context 45% left`，窄屏为 `Ctx 45%`）；`/status` 的 `formatContext()` 才分别列出 `Context window … left · input budget … left`，对应总窗口和输入预算，避免把二者混为一谈。`packages/agent/test/interface.test.ts` 验证了 `contextSnapshot()` 的边界以及页脚和 `/status` 在宽窄终端中的文案。
 
 ## 2. 估算哪些内容
 
-[`estimate()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L23-L27) 使用 `@earendil-works/pi-ai/utils/estimate` 的公开估算函数：
+[`estimate()`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L23-L27) 使用 `@earendil-works/pi-ai/utils/estimate` 的公开估算函数：
 
 1. 对传入的全部消息逐条累加 `estimateMessageTokens(message) + 8`。`+8` 为每条消息保留固定开销。Pi agent-core 把当前工具声明挂在系统消息的 `toolsAdded` 上，Pi AI 的 `estimateMessageTokens` 会把系统指令和这些声明一起估算；当前系统消息因此也会包含 Rill 身份、被询问时的模型 ID 说明、工作区读取/写入权限说明、加载的项目指令、Skill 目录和选中的 Skill 正文，工具声明会包含 `skill`、符合条件时的实验性 `history` 和已连接的 MCP 工具。旧会话里的 `history` 与 `skill` 工具结果在投影时已被 `historicalMessage()` 替换为固定省略提示，不按旧结果计入模型历史。
 2. 调用 `estimateContextTokens(messages.slice(liveStart))`，只在当前回合的消息前缀中寻找最近的助手 usage，再加上它后面的消息估算。`prepare()` 调用 `estimate(messages, 1 + history.length)`，因此这里的 `liveStart` 跳过当前系统消息和恢复的历史。
@@ -42,7 +42,7 @@ inputLimit  = window - outputLimit - margin
 
 ## 3. 每次准备请求的流程
 
-[`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/turn.ts#L239-L249) 在 `adapter.open()` 之后用一层 `stream` 包装计数，并把包装后的连接和两个回调交给 `createContext`：
+[`runTurn`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/turn.ts#L239-L249) 在 `adapter.open()` 之后用一层 `stream` 包装计数，并把包装后的连接和两个回调交给 `createContext`：
 
 ```ts
 const stream: ModelConnection["stream"] = (transcript, options) => {
@@ -59,7 +59,7 @@ const budget = createContext({ selected: connection.selected, stream }, request,
 
 这样压缩摘要和正常回复都经过同一层包装：每次实际请求都会增加 `modelCalls`、检查取消信号；摘要 usage 既累加到整回合的 `usage`（同时发出新的 `usage` 进度事件），也单独写入 `compaction` 报告。`onCompaction` 在开始、成功和失败时分别以 `running`、`complete`、`error` 状态发出 `{ type: "compaction", status, report }` 的 `TurnProgress` 事件。`rill model --json` 把它们写进结构化事件流；`rill chat` 在轮次进行中显示 `Compacting earlier turns…`，成功后插入 `Compacted earlier turns (a → b estimated tokens).` 提示，失败时回到等待状态并由回合错误显示原因。`CompactionStatus` 和 `ContextSnapshot` 都在 `context.ts` 导出，测试覆盖了页脚和 `/status` 对它们的消费。
 
-`convertToLlm` 过滤并脱敏当前消息后，不直接返回数组，而是调用 [`budget.prepare(current, maxCalls - counts.modelCalls)`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/turn.ts#L215)。`maxCalls` 缺省为 `Infinity`，所以默认配置下 `callsLeft` 也是无穷大，压缩前只检查“有会话、本轮未压缩、当前回合不超限”等条件；设置了 `RILL_MAX_CALLS` 时，`callsLeft` 才会因为已用请求而变小。`prepare()` 是异步步骤，因为它可能先发起摘要请求：
+`convertToLlm` 过滤并脱敏当前消息后，不直接返回数组，而是调用 [`budget.prepare(current, maxCalls - counts.modelCalls)`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/turn.ts#L215)。`maxCalls` 缺省为 `Infinity`，所以默认配置下 `callsLeft` 也是无穷大，压缩前只检查“有会话、本轮未压缩、当前回合不超限”等条件；设置了 `RILL_MAX_CALLS` 时，`callsLeft` 才会因为已用请求而变小。`prepare()` 是异步步骤，因为它可能先发起摘要请求：
 
 ```mermaid
 flowchart TD
@@ -82,11 +82,11 @@ flowchart TD
 
 ### 3.1 正常路径
 
-[`prepare()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L79-L87) 先用 `assemble()` 拼出 `[current[0], ...history, ...current.slice(1)]`：`current[0]` 是本次系统消息，`history` 是会话历史，`current.slice(1)` 是本轮的用户消息、助手工具调用和工具结果。估算结果不超过 `inputLimit` 且 `outputLimit > 0` 时，直接把估算加入 `report.estimates` 并返回；不会调用摘要模型。
+[`prepare()`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L79-L87) 先用 `assemble()` 拼出 `[current[0], ...history, ...current.slice(1)]`：`current[0]` 是本次系统消息，`history` 是会话历史，`current.slice(1)` 是本轮的用户消息、助手工具调用和工具结果。估算结果不超过 `inputLimit` 且 `outputLimit > 0` 时，直接把估算加入 `report.estimates` 并返回；不会调用摘要模型。
 
 ### 3.2 超限时的前置条件
 
-如果拼出的请求超限，[`context.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L88-L96) 先单独估算 `current`，然后检查不满足压缩条件的情况：
+如果拼出的请求超限，[`context.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L88-L96) 先单独估算 `current`，然后检查不满足压缩条件的情况：
 
 - 没有 `session`：默认调用不保存历史，也没有可压缩的早期回合，直接报错。
 - 本轮已经有一个 `compaction` 报告：Rill 每回合只尝试一次压缩，避免反复摘要和不可控的费用。
@@ -94,11 +94,11 @@ flowchart TD
 - `callsLeft < 2`：只有在设置了 `RILL_MAX_CALLS` 时才可能出现。压缩要占一次模型请求，压缩后还必须留至少一次请求给回答；预算不足时报告 `Call limit leaves no room for compaction and a reply.`。
 - `session.planCompaction(keep)` 返回空：没有用户消息或没有可压缩的早期历史，报告 `Context exceeds the input budget. No earlier turn can be compacted.`。
 
-`keep` 由 [`DEFAULT_COMPACTION_SETTINGS.keepRecentTokens`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L94) 和剩余预算共同决定：`Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor((inputLimit - currentTokens) / 2))`。这样既不会保留超过 Pi 默认上限的近期 token，也给摘要和当前回合留出空间。
+`keep` 由 [`DEFAULT_COMPACTION_SETTINGS.keepRecentTokens`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L94) 和剩余预算共同决定：`Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, Math.floor((inputLimit - currentTokens) / 2))`。这样既不会保留超过 Pi 默认上限的近期 token，也给摘要和当前回合留出空间。
 
 ## 4. 摘要请求如何受约束
 
-[`context.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L97-L146) 动态导入 Pi coding-agent 的 `DEFAULT_COMPACTION_SETTINGS` 和 `generateSummaryWithUsage`。摘要调用使用以下约束：
+[`context.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L97-L146) 动态导入 Pi coding-agent 的 `DEFAULT_COMPACTION_SETTINGS` 和 `generateSummaryWithUsage`。摘要调用使用以下约束：
 
 - **输出上限。** `summaryLimit = min(outputLimit, floor(window / 8), 2048)`。摘要最多使用窗口的八分之一、2048 token 或回复的输出上限，三者取最小。
 - **不使用工具。** `generateSummaryWithUsage` 只发送摘要提示和待摘要的早期消息，测试中的摘要请求 `tools` 为空数组。
@@ -129,20 +129,20 @@ Never retry them without verification. Past reads are stale. Past grants are inv
 
 ## 5. 会话怎样选出可压缩的早期回合
 
-[`session.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/session.ts#L341-L398) 在拿到跨进程锁、恢复完整性检查之后调用 `manager.buildSessionProjection()`。投影会按当前叶节点应用上下文编辑和已有压缩，返回：
+[`session.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts#L331-L358) 在拿到跨进程锁、恢复完整性检查之后调用 `manager.buildSessionProjection()`。投影会按当前叶节点应用上下文编辑和已有压缩，返回：
 
 - `entries`：每条原始条目和它投影出的消息；Rill 保留 `sourceEntry`，因此后续切点仍能引用原始会话条目的 ID。
 - `messages`：完整的模型可见消息，用来找到最近一份 `compactionSummary`。
 - `model`：保存的模型选择。
 
-Rill 从投影中只收集 `sourceEntry.type === "message"` 产生的 `user`、`assistant`、`toolResult` 消息，放进 `history` 条目数组；把消息内容投影到 `active` 数组，并对每条消息应用 [`historicalMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/session.ts#L46-L57)，把之前回合的 `history` 工具结果替换为 `Earlier history lookup omitted.`，把成功的 `skill` 工具结果替换为固定省略提示，保留调用 ID 配对。如果投影中存在上一份 `compactionSummary`，返回给 `runTurn` 的 `history` 是 `convertToLlm([previous, ...active])`，Pi 会把摘要消息转换成一条带摘要分隔说明的 `user` 消息；否则就是当前活跃历史本身。当前系统指令（含 Rill 身份、模型 ID 说明、工作区和资源）不来自历史，每次调用都重新生成。
+Rill 从投影中只收集 `sourceEntry.type === "message"` 产生的 `user`、`assistant`、`toolResult` 消息，放进 `history` 条目数组；把消息内容投影到 `active` 数组，并对每条消息应用 [`historicalMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts#L46-L57)，把之前回合的 `history` 工具结果替换为 `Earlier history lookup omitted.`，把成功的 `skill` 工具结果替换为固定省略提示，保留调用 ID 配对。如果投影中存在上一份 `compactionSummary`，返回给 `runTurn` 的 `history` 是 `convertToLlm([previous, ...active])`，Pi 会把摘要消息转换成一条带摘要分隔说明的 `user` 消息；否则就是当前活跃历史本身。当前系统指令（含 Rill 身份、模型 ID 说明、工作区和资源）不来自历史，每次调用都重新生成。
 
-[`planCompaction(keepRecentTokens)`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/session.ts#L379-L398) 在第一次需要压缩时计算切点：
+[`planCompaction(keepRecentTokens)`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts#L369-L388) 在第一次需要压缩时计算切点：
 
 1. 要求本回合已经写入用户消息（`userId` 存在）并且 `history` 非空。
 2. 调用 Pi 的 `findCutPoint(history, 0, history.length, keepRecentTokens)` 找到第一个可以保留的条目。Pi 的切点可能落在某个回合中间，而 Rill 希望保留的历史从完整的用户消息开始，所以循环 `cut++`，直到遇到 `message.role === "user"` 为止。
 3. `firstKeptId = history[cut]?.id ?? userId`。如果所有旧历史都被摘要，`history[cut]` 不存在，就保留当前回合的用户消息 ID，让 Pi 的压缩条目把当前请求留在上下文里。
-4. `earlier = history.slice(0, cut).map(summaryMessage)` 交给 Pi 生成摘要；`previousSummary` 是上一份压缩摘要的文本，供 Pi 合并。`summaryMessage()`（[session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/session.ts#L59-L70)）只影响这次摘要输入：给字符串用户消息加 `[entry <id>]` 前缀，并把成功且内容超过 2,000 UTF-16 单元的单个文本 `read` 结果缩成 `Past read succeeded (session entry <id>).` 加前后各 192 个字符和 `[Middle omitted]`。失败、多块、编辑、Bash 和 MCP 结果保持原样，原始 JSONL 和普通请求也不变；这样 Pi 默认只保留工具结果开头时，摘要仍能看到最后一行和可回查的条目 ID。
+4. `earlier = history.slice(0, cut).map(summaryMessage)` 交给 Pi 生成摘要；`previousSummary` 是上一份压缩摘要的文本，供 Pi 合并。`summaryMessage()`（[session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts#L59-L70)）只影响这次摘要输入：给字符串用户消息加 `[entry <id>]` 前缀，并把成功且内容超过 2,000 UTF-16 单元的单个文本 `read` 结果缩成 `Past read succeeded (session entry <id>).` 加前后各 192 个字符和 `[Middle omitted]`。失败、多块、编辑、Bash 和 MCP 结果保持原样，原始 JSONL 和普通请求也不变；这样 Pi 默认只保留工具结果开头时，摘要仍能看到最后一行和可回查的条目 ID。
 5. `preview(summary, tokensBefore)` 构造一条新的 `compactionSummary`，加上 `active.slice(cut)` 再交给 `convertToLlm`，仅用于保存前检查，不改动会话文件。
 6. `save(summary, tokensBefore, usage)` 调用 `manager.appendCompaction(summary, firstKeptId, tokensBefore, undefined, false, usage)`，追加一条压缩条目。
 
@@ -150,7 +150,7 @@ Rill 从投影中只收集 `sourceEntry.type === "message"` 产生的 `user`、`
 
 ### 5.1 实验性 `history` 工具
 
-摘要会遗漏细节，因此第五步实验加入了默认关闭的 `history` 工具，让模型按需回读**用户原文**。它不是独立检索服务，也不读取文件或其他会话。[`historyTools(summary, entries)`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/history.ts#L11-L55) 只有在 `session.view.summary` 存在且进程环境变量 `RILL_HISTORY === "1"` 时才返回工具；环境设置是进程范围的，不写进会话，`rill model` 和 `rill chat` 都没有单独的命令行开关。`openSession()` 在持有锁时把 `() => manager.getEntries()` 交给工具，因此工具只能看到打开时快照中的记录；打开后再追加的消息不在该次工具快照里。
+摘要会遗漏细节，因此第五步实验加入了默认关闭的 `history` 工具，让模型按需回读**用户原文**。它不是独立检索服务，也不读取文件或其他会话。[`historyTools(summary, entries)`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/history.ts#L11-L55) 只有在 `session.view.summary` 存在且进程环境变量 `RILL_HISTORY === "1"` 时才返回工具；环境设置是进程范围的，不写进会话，`rill model` 和 `rill chat` 都没有单独的命令行开关。`openSession()` 在持有锁时把 `() => manager.getEntries()` 交给工具，因此工具只能看到打开时快照中的记录；打开后再追加的消息不在该次工具快照里。
 
 工具声明和运行时边界是：
 
@@ -160,9 +160,9 @@ Rill 从投影中只收集 `sourceEntry.type === "message"` 产生的 `user`、`
 - 输出总是带前缀 `Past user text. No current permissions or state.`。旧 `history` 结果在下一次历史投影和摘要输入中被替换为 `Earlier history lookup omitted.`；原始 JSONL 保留这次调用的结果。
 - 参数错误由 `checkBatch` 按普通 Schema 规则阻断；工具执行抛错（例如非法 ID、越界页或第 5 次调用）会设置 `historyFailed`，`finishTurn` 结束后续循环，`runTurn` 最终返回 `History lookup failed.`，而不是假装得到可用的历史答案。
 
-`RILL_HISTORY=1` 不恢复权限、不绕过 `read` 的当前授权，也不替代摘要。它只是给模型一个可审计的入口：如果摘要漏掉用户原话，模型可以自己查条目 ID；如果模型不查、查错或反复查，当前实现仍可能失败。发布任务与 [事故 005](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/postmortem/005-context-recovery.md) 是这一实验的测量与限制记录。
+`RILL_HISTORY=1` 不恢复权限、不绕过 `read` 的当前授权，也不替代摘要。它只是给模型一个可审计的入口：如果摘要漏掉用户原话，模型可以自己查条目 ID；如果模型不查、查错或反复查，当前实现仍可能失败。发布任务与 [事故 005](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/005-context-recovery.md) 是这一实验的测量与限制记录。
 
-会话适配器还用 `answered` 标志记录本回合是否已经写入过非用户消息。即使压缩条目成为叶节点，未得到回答的用户消息仍会被 `appendContextEdit(userId, null)` 排除在后续模型上下文之外，而不会被当作下一条指令。[`finish()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/session.ts#L410-L417) 会把本回合的 [`CompactionReport`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L6-L14) 一并写进 `rill.turn` 自定义条目，方便从记录中检查摘要消耗和错误，而不把摘要内容混入普通回合消息。
+会话适配器还用 `answered` 标志记录本回合是否已经写入过非用户消息。即使压缩条目成为叶节点，未得到回答的用户消息仍会被 `appendContextEdit(userId, null)` 排除在后续模型上下文之外，而不会被当作下一条指令。[`finish()`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts#L400-L408) 会把本回合的 [`CompactionReport`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L6-L14) 一并写进 `rill.turn` 自定义条目，方便从记录中检查摘要消耗和错误，而不把摘要内容混入普通回合消息。
 
 ## 6. 失败、取消与限制
 
@@ -178,7 +178,7 @@ Rill 从投影中只收集 `sourceEntry.type === "message"` 产生的 `user`、`
 
 ## 7. 测试怎样验证预算
 
-[`packages/agent/test/session.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/test/session.test.ts#L15-L56) 的 `terminal()` 助手在子进程中启动真实的 `./rill`，并通过 [`packages/ai/test/model-fetch.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/ai/test/model-fetch.ts#L53-L62) 捕获每次请求的 `messages`、工具声明、`maxTokens` 和 `session` 头。`checkBudget()` 会用独立的估算函数检查发到线路上的消息和工具声明加上 `maxTokens` 不超过窗口：
+[`packages/agent/test/session.test.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/session.test.ts#L15-L56) 的 `terminal()` 助手在子进程中启动真实的 `./rill`，并通过 [`packages/ai/test/model-fetch.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/ai/test/model-fetch.ts#L53-L62) 捕获每次请求的 `messages`、工具声明、`maxTokens` 和 `session` 头。`checkBudget()` 会用独立的估算函数检查发到线路上的消息和工具声明加上 `maxTokens` 不超过窗口：
 
 ```ts
 const input = estimateTextTokens(JSON.stringify({ messages, tools: declarations }));
@@ -199,7 +199,7 @@ assert.ok(maxTokens > 0 && input + maxTokens <= window);
 - MCP 测试检查工具声明和工具结果都计入输入预算；超出时按同一 `ContextError` 路径停止，不截断声明或结果。
 - `packages/agent/test/interface.test.ts` 验证 `contextSnapshot()` 使用与 `contextLimits()` 相同的窗口、输出上限和 margin，并分别检查页脚的输入预算百分比和 `/status` 的总窗口/输入预算文案。
 
-当前提交 `b9d5071` 上，`npm run typecheck` 通过，`npm test` 的 181 个测试全部通过，0 跳过；这些测试使用脚本化网络响应和本地 MCP 测试服务器，没有发起付费模型请求。测试清单与限制见 [如何验证当前实现](../engineering/testing.md)。终端布局、模型密钥、思考档位和身份提示词的验证见 [终端布局与模型管理日志](../journal/phase-2-terminal-and-identity.md)。真实模型验收中也在 `RILL_CONTEXT_WINDOW=8192` 下触发了压缩：回复估算从 6,603 降到 2,029，摘要请求、用量和重启恢复记录见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。Phase 2 的聊天会话压缩与建议调用记录见 [Phase 2 第二步日志](../journal/phase-2-step-2.md)，项目指令与 Skills 的压缩边界见 [第三步日志](../journal/phase-2-step-3.md)，MCP 的预算验证见 [第四步日志](../journal/phase-2-step-4.md)，上下文恢复发布任务见 [第五步日志](../journal/phase-2-step-5.md)。
+当前提交 `265a373` 上，`npm run typecheck` 通过，`npm test` 的 171 个测试全部通过，0 跳过；这些测试使用脚本化网络响应和本地 MCP 测试服务器，没有发起付费模型请求。测试清单与限制见 [如何验证当前实现](../engineering/testing.md)。终端布局、模型密钥、思考档位和身份提示词的验证见 [终端布局与模型管理日志](../journal/phase-2-terminal-and-identity.md)。真实模型验收中也在 `RILL_CONTEXT_WINDOW=8192` 下触发了压缩：回复估算从 6,603 降到 2,029，摘要请求、用量和重启恢复记录见 [Phase 1 Harness 验收](../engineering/harness-acceptance.md)。Phase 2 的聊天会话压缩与建议调用记录见 [Phase 2 第二步日志](../journal/phase-2-step-2.md)，项目指令与 Skills 的压缩边界见 [第三步日志](../journal/phase-2-step-3.md)，MCP 的预算验证见 [第四步日志](../journal/phase-2-step-4.md)，上下文恢复发布任务见 [第五步日志](../journal/phase-2-step-5.md)。
 
 ### 发布任务说明了什么，又没有说明什么
 
@@ -211,7 +211,7 @@ assert.ok(maxTokens > 0 && input + maxTokens <= window);
 | 较短摘要 | 通过 | 17 | 8 | 49,324 | 39,915 ms | 53,296 ms |
 | 最后一轮启用 `history` | 通过 | 18 | 9 | 50,979 | 44,659 ms | 58,583 ms |
 
-这组数字只说明这两个受控 fixture 上发生了一次比较，不能证明更普遍的效率改进：同一请求数下较短摘要方案的总用量少 2,658 token，但宿主和供应商缓存条件没有控制；启用检索的方案多了一次模型请求，换来原始用户证据；共同前缀长度也受工具声明变化影响。成功编辑可能掩盖此前返回旧代码的失败，[事故 005](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/postmortem/005-context-recovery.md) 还记录了检索与重复读取耗尽调用预算、最终报告遗漏不确定操作的情况。因此 `history` 默认关闭，歧义请求、证据位置变化和重复相同读取请求仍需要继续验证。
+这组数字只说明这两个受控 fixture 上发生了一次比较，不能证明更普遍的效率改进：同一请求数下较短摘要方案的总用量少 2,658 token，但宿主和供应商缓存条件没有控制；启用检索的方案多了一次模型请求，换来原始用户证据；共同前缀长度也受工具声明变化影响。成功编辑可能掩盖此前返回旧代码的失败，[事故 005](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/005-context-recovery.md) 还记录了检索与重复读取耗尽调用预算、最终报告遗漏不确定操作的情况。因此 `history` 默认关闭，歧义请求、证据位置变化和重复相同读取请求仍需要继续验证。
 
 也可以用真实的、合成的会话来观察预算输出，但不要使用私人内容：
 
@@ -225,14 +225,14 @@ stderr 的 JSON 会带有 `context`，发生压缩时还会有 `compaction`。�
 
 ## 8. 自己阅读与思考
 
-- [context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/context.ts#L23-L149)：对照 `estimate`、`contextLimits`、`contextSnapshot`、`createContext`、`prepare` 的预算公式、摘要指令、前置条件、状态回调和失败路径。
-- [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/session.ts#L341-L398)：看 `buildSessionProjection`、`historicalMessage`、`summaryMessage`、`planCompaction`、`preview` 和 `save` 如何把 Pi 会话投影接到压缩切点。
-- [history.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/history.ts#L1-L55) 与 [history.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/test/history.test.ts#L10-L29)：看实验性检索的快照窗口、命中结果、分页、限额和拒绝边界。
-- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/src/turn.ts#L239-L330)：看 `stream` 计数、摘要 usage 回调、`onCompaction` 事件、`budget.prepare` 和 `outputLimit` 如何进入 Agent Loop。
-- [session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/test/session.test.ts#L215-L445)：逐条读压缩测试如何用脚本化响应检查真实请求体，并重点看三次压缩后的检索和摘要输入缩短测试（`#L386-L445`）。
-- [interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/agent/test/interface.test.ts#L64-L97)：看页脚、`/status` 和 `contextSnapshot()` 如何验证共享预算与显示文案。
-- [chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/cli/test/chat.test.ts#L148-L180)：看聊天中的压缩提示和下一次回合摘要恢复。
-- [resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/cli/test/resources-cli.test.ts#L314-L385)（[摘要省略测试](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/cli/test/resources-cli.test.ts#L428-L450)）与 [mcp.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b9d50718e65a78c20b1bd7b48b7d4180b9150eb2/packages/cli/test/mcp.test.ts#L129-L138)：看当前指令、Skill 正文、MCP 声明和结果怎样计入预算、在摘要请求中被省略或在超限时停止。
+- [context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L23-L149)：对照 `estimate`、`contextLimits`、`contextSnapshot`、`createContext`、`prepare` 的预算公式、摘要指令、前置条件、状态回调和失败路径。
+- [session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts#L331-L358)：看 `buildSessionProjection`、`historicalMessage`、`summaryMessage`、`planCompaction`、`preview` 和 `save` 如何把 Pi 会话投影接到压缩切点。
+- [history.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/history.ts#L1-L55) 与 [history.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/history.test.ts#L10-L29)：看实验性检索的快照窗口、命中结果、分页、限额和拒绝边界。
+- [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/turn.ts#L239-L330)：看 `stream` 计数、摘要 usage 回调、`onCompaction` 事件、`budget.prepare` 和 `outputLimit` 如何进入 Agent Loop。
+- [session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/session.test.ts#L215-L445)：逐条读压缩测试如何用脚本化响应检查真实请求体，并重点看三次压缩后的检索和摘要输入缩短测试（`#L386-L445`）。
+- [interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/interface.test.ts#L64-L97)：看页脚、`/status` 和 `contextSnapshot()` 如何验证共享预算与显示文案。
+- [chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/chat.test.ts#L148-L180)：看聊天中的压缩提示和下一次回合摘要恢复。
+- [resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/resources-cli.test.ts#L314-L385)（[摘要省略测试](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/resources-cli.test.ts#L428-L450)）与 [mcp.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/mcp.test.ts#L129-L138)：看当前指令、Skill 正文、MCP 声明和结果怎样计入预算、在摘要请求中被省略或在超限时停止。
 
 思考题：
 

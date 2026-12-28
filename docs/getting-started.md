@@ -13,7 +13,7 @@ npm install --no-package-lock
 
 ## 发送一次模型请求
 
-默认模型是 `deepseek/deepseek-flash`。Rill 从环境变量读取所选供应商的 API 密钥：变量名由供应商名称转成大写、连字符替换为下划线，再加上 `_API_KEY` 后缀。例如 DeepSeek 使用 `DEEPSEEK_API_KEY`。
+默认模型是 `deepseek/deepseek-flash`。Rill 从环境变量读取所选供应商的 API 密钥：变量名由供应商名称转成大写、连字符替换为下划线，再加上 `_API_KEY` 后缀。例如 DeepSeek 使用 `DEEPSEEK_API_KEY`。在 `rill chat` 中也可以用 `/login` 把密钥保存为本地密钥，见下文。
 
 ```bash
 read -rs -p 'DeepSeek API key: ' DEEPSEEK_API_KEY
@@ -30,7 +30,7 @@ echo 'Reply with exactly RILL_OK.' | ./rill model --model zai-coding-cn/glm-5.3-
 
 模型回复的文本流式写入 stdout，回合统计 JSON 写入 stderr。按 Ctrl+C 取消当前回合，退出码为 130。只有在正常结束且没有失败或被阻止的工具时，退出码才是 0；参数、模型或工作区无效时退出码为 2。流式文本是暂定内容：模型可能把历史里出现过的工具误当成当前权限，或在被阻止前已经输出文字；最终结果以退出码、stderr JSON 和实际文件为准，详见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)。
 
-可以用 `RILL_SYSTEM_PROMPT` 为本次回合提供可信的系统指令。它作为 `system` 消息排在用户消息之前，并在工具调用后的下一次请求中继续保留；它不能替模型获得工具权限。结合 `--workspace DIR --trust-project` 时，Rill 还会加载工作区根目录的 `AGENTS.md`（不存在时读 `CLAUDE.md`）和 Skills，见下文。
+两个客户端都会在系统提示词开头加入 Rill 的内置身份、当前选择的模型 ID 和（有工作区时的）授权工作区路径及文件权限；Rill 的身份独立于底层模型、供应商和集成，Pi 提供可复用组件，Orca 只是可选集成，实际可用能力以本轮工具声明为准。可以用 `RILL_SYSTEM_PROMPT` 追加本次调用的额外指令；它会排在身份之后，并在工具调用后的下一次请求中继续保留，不能替模型获得工具权限。结合 `--workspace DIR --trust-project` 时，Rill 还会加载工作区根目录的 `AGENTS.md`（不存在时读 `CLAUDE.md`）和 Skills，见下文。
 
 ```bash
 RILL_SYSTEM_PROMPT='Only use the tools that are explicitly authorized. Report verified results.' \
@@ -38,6 +38,8 @@ RILL_SYSTEM_PROMPT='Only use the tools that are explicitly authorized. Report ve
 ```
 
 默认情况下，每次调用都会启动一个全新回合，不读取历史，也不保存会话，不加载 Pi profile 或个人记忆。模型访问、工具循环和文件/Bash 工具分别来自 Pi 的 npm 包，但 Rill 不启动 Pi CLI，也不读取 `~/.pi`。发送请求会把提示词、系统指令、工具说明以及被授权的工作区内容交给所选模型供应商；不要把密钥或私人资料放进提示词和共享目录。
+
+`./rill model --thinking high 'Explain this result'` 会为本次调用请求指定模型支持的推理档位；模型不支持推理或档位不合法时会在请求前报错。省略 `--thinking` 时把推理设置交给 Pi。
 
 ## 保存和恢复会话
 
@@ -79,7 +81,7 @@ RILL_CONTEXT_WINDOW=8192 ./rill model --session "$id" 'What did we verify?'
 
 ## 第一次工作区操作
 
-工作区相关权限只在本次调用中有效，每次都需要显式授权；恢复已保存的会话也不会恢复之前的授权：
+工作区相关权限只在本次调用中有效，每次都需要显式授权；恢复已保存的会话也不会恢复之前的授权。工作区目录本身不能是 `~/.rill`，也不能包含它，因为本地密钥和会话记录都放在那里：
 
 | 参数 | 权限 |
 |---|---|
@@ -109,7 +111,15 @@ printf 'color=blue\n' > "$demo/sample.txt"
 ./rill chat --workspace "$demo"
 ```
 
-启动画面显示 Rill 字标、`package.json` 的日期版本（例如 `v26.1227.1`）和快捷键；底部状态栏第一行显示工作区路径、git 分支（如有）、权限范围、会话 ID，第二行显示模型与推理支持、上下文窗口和输入预算剩余百分比，第三行显示可用工具、上一回合用量与耗时、建议开关，第四行显示项目指令状态、Skill 数量、MCP 状态和已选 Skill。默认权限是 `Read-only`，工具为 `echo, read`。输入提示词后按 `Enter` 发送，`Shift+Enter` 或 `Ctrl+J` 换行，空编辑器按 `Up` 回顾之前输入；回合进行中按 `Esc` 或 `Ctrl+C` 取消，空闲时按 `Ctrl+C` 只显示提示而不会退出，使用 `/exit` 退出。
+启动画面显示 Rill 字标、`package.json` 的日期版本（例如 `v26.1227.1`）和快捷键；宽度低于 60 列时切换为单行紧凑字标。底部状态栏只显示常用信息：工作区路径（家目录显示为 `~`）、git 分支（放得下时）、权限摘要（`Read-only`、`Write enabled`、`Bash allowed`、`MCP`）、模型显示名与 `Effort`（默认 `default`，不支持推理的模型显示 `off`），以及剩余输入预算百分比（`Context N% left`）。窄终端会缩短路径和标签、省去分支，必要时分成两行。输入提示词后按 `Enter` 发送，`Shift+Enter` 或 `Ctrl+J` 换行，空编辑器按 `Up` 回顾之前输入；回合进行中按 `Esc` 或 `Ctrl+C` 取消，空闲时按 `Ctrl+C` 只显示提示而不会退出，使用 `/exit` 退出。可见的思考内容显示为单独的 `Thinking……` 区块，工具调用各自成块；长工具结果默认显示前四行，点击区块或按 `Ctrl+O` 展开/折叠全部，`Page Up`/`Page Down` 滚动对话区。
+
+聊天使用当前模型供应商的密钥。启动时没有可用密钥会提示使用 `/login` 或 `/model`。`/login` 在隐藏输入框中保存或替换某个供应商的本地密钥，写入 `~/.rill/auth.json`（文件权限 `600`，目录 `~/.rill` 权限 `700`），本地密钥优先于同名环境变量；`/logout` 删除本地密钥并提示是否仍有环境变量可用。Rill 只接受 1–8,192 个不含空格和控制字符的可打印 ASCII 字符；格式正确不代表供应商一定接受该密钥。启动画面会列出已配置的供应商和密钥来源；切换模型前，如果供应商不同会要求确认，因为下一回合会把会话历史发给新供应商。隐藏输入和终端显示会尽量遮盖已知密钥及常见凭据字段，但这不改变工具结果仍会发送给模型并存入本地会话的事实。
+
+```bash
+./rill chat --workspace "$demo"
+```
+
+聊天中的 `/thinking [level]` 查看或设置当前模型的推理档位；不支持推理的模型会提示。设置在本次进程内跨回合保留，切换到不支持的模型时会自动重置并提示；恢复或新开会话不会保存该档位。`/status` 显示完整状态：会话 ID、模型与供应商 ID、支持的推理档位、精确的 Bash 授权、工具列表、上下文窗口与输入预算百分比、上一回合 token 与耗时、建议开关、项目指令来源、Skill 数量和选中状态、MCP 连接状态。
 
 会话会自动保存，并以工作区解析后的真实路径作为所在目录。即使从别的目录启动，也能打开该工作区的会话；`--session ID` 可以在启动时恢复某个会话。恢复会话不会恢复之前的写入或 Bash 授权，需要时在本次启动时重新传入：
 
@@ -118,9 +128,11 @@ printf 'color=blue\n' > "$demo/sample.txt"
 ./rill chat --session "$id" --workspace "$demo"
 ```
 
-`--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入。恢复后如果不传这些参数，状态栏会显示 `Read-only`，模型请求历史里的写入工具时会看到 `Denied`，文件不会被修改。
+`--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入。恢复后如果不传这些参数，状态栏会显示 `Read-only`，模型请求历史里的写入工具时会看到 `Denied`，文件不会被修改。`/status` 中的 `Tools:` 会列出本轮实际工具。
 
-在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/resume` 打开当前工作区的会话列表、`/model` 切换模型（换供应商前会确认，因为下一回合会把历史发给新供应商）、`/suggestions [on|off|status]` 控制建议消息、`/mcp` 查看 MCP 服务器状态与工具、`/skills` 列出项目指令和可用 Skills、`/skill NAME` 为下一条消息选择一个 Skill、`/help` 查看命令与按键、`/exit` 退出。
+默认情况下，一个回合可以持续执行直到模型正常结束，没有固定的模型请求或工具调用次数上限。如果需要限制，可在进程环境中设置 `RILL_MAX_CALLS` 为正整数；它同时约束本回合累计的模型请求数和工具调用数，压缩摘要也占用一次模型请求，压缩前要求还留有至少一次请求用于回答。值不合法时回合会在联系模型前以 `RILL_MAX_CALLS must be a positive integer.` 失败。这个上限不改变实验性 `history` 工具自身每回合最多四次的限制。
+
+在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/resume` 打开当前工作区的会话列表、`/model` 从已配置的供应商模型中选择模型、`/thinking` 选择或设置当前模型的推理档位、`/login` 保存或替换本地 API 密钥、`/logout` 删除本地密钥、`/suggestions [on|off|status]` 控制建议消息、`/status` 查看完整状态、`/mcp` 查看 MCP 服务器状态与工具、`/skills` 列出项目指令和可用 Skills、`/skill NAME` 为下一条消息选择一个 Skill、`/help` 查看命令与按键、`/exit` 退出。
 
 正常结束的回合之后，Rill 可以用同一个模型生成一条简短的“建议下一条消息”，显示在空编辑器中。按 `Tab` 只会把它填入编辑器，不会自动发送；修改或清空后建议隐藏。建议请求只读最近三轮的用户和助手文本，不带工具和系统提示，最多 1,800 token 输入、1,024 token 输出和 6 秒超时；它不写入会话，用量单独统计。用 `--no-suggestions` 或 `/suggestions off` 关闭。实现见 [交互式终端 `rill chat`](./walkthrough/interactive-chat.md) 与 [建议下一条消息如何生成](./walkthrough/suggestions.md)。
 
@@ -200,4 +212,4 @@ npm run typecheck
 npm test
 ```
 
-当前提交 `f5e3ab5` 上有 107 个测试，全部通过，0 跳过。测试使用脚本化网络响应或本地 stdio 测试服务器，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、会话文件完整性、上下文预算、压缩、实验性 `history` 工具及其分页和来源限制、共享回合入口、项目指令与 Skills、MCP 工具，以及在 tmux 伪终端中的交互式聊天、状态栏、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，没有 `strace` 时相关跟踪测试跳过，其余测试仍会运行。`tests/chat.live.ts`、`tests/resources.live.ts`、`tests/mcp.live.ts` 和 `tests/context.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行；其中 `tests/context.live.ts` 支持先用 `RILL_HISTORY=0` 再以 `RILL_HISTORY=1` 比较发布任务。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启、压缩和发布任务的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)、[Phase 2 第三步日志](./journal/phase-2-step-3.md)、[第四步日志](./journal/phase-2-step-4.md) 和 [第五步日志](./journal/phase-2-step-5.md)。
+当前提交 `c065967` 上有 116 个测试，全部通过，0 跳过。测试使用脚本化网络响应或本地 stdio 测试服务器，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查默认身份与系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、推理档位、本地密钥存储与遮盖、会话文件完整性、上下文预算、压缩、实验性 `history` 工具及其分页和来源限制、共享回合入口、项目指令与 Skills、MCP 工具，以及在 tmux 伪终端中的交互式聊天、状态栏与 `/status`、思考与工具区块、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，没有 `strace` 时相关跟踪测试跳过，其余测试仍会运行。`tests/chat.live.ts`、`tests/resources.live.ts`、`tests/mcp.live.ts`、`tests/context.live.ts`、`tests/identity.live.ts` 和 `tests/thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行；其中 `tests/context.live.ts` 支持先用 `RILL_HISTORY=0` 再以 `RILL_HISTORY=1` 比较发布任务。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启、压缩和发布任务的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)、[Phase 2 第三步日志](./journal/phase-2-step-3.md)、[第四步日志](./journal/phase-2-step-4.md)、[第五步日志](./journal/phase-2-step-5.md) 和 [终端布局与模型管理日志](./journal/phase-2-terminal-and-identity.md)。

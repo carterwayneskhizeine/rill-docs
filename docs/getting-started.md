@@ -30,7 +30,7 @@ echo 'Reply with exactly RILL_OK.' | ./rill model --model zai-coding-cn/glm-5.3-
 
 模型回复的文本流式写入 stdout，回合统计 JSON 写入 stderr。按 Ctrl+C 取消当前回合，退出码为 130。只有在正常结束且没有失败或被阻止的工具时，退出码才是 0；参数、模型或工作区无效时退出码为 2。流式文本是暂定内容：模型可能把历史里出现过的工具误当成当前权限，或在被阻止前已经输出文字；最终结果以退出码、stderr JSON 和实际文件为准，详见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)。
 
-两个客户端都会在系统提示词开头加入 Rill 的内置身份、当前选择的模型 ID 和（有工作区时的）授权工作区路径及文件权限；Rill 的身份独立于底层模型、供应商和集成，Pi 提供可复用组件，Orca 只是可选集成，实际可用能力以本轮工具声明为准。可以用 `RILL_SYSTEM_PROMPT` 追加本次调用的额外指令；它会排在身份之后，并在工具调用后的下一次请求中继续保留，不能替模型获得工具权限。结合 `--workspace DIR --trust-project` 时，Rill 还会加载工作区根目录的 `AGENTS.md`（不存在时读 `CLAUDE.md`）和 Skills，见下文。
+两个客户端都会在系统提示词开头加入 Rill 的内置身份和（有工作区时的）授权工作区路径及文件权限；提示词也携带当前模型 ID，但只要求模型在被直接问及时回答它。身份说明要求一般介绍只报名字和几项能帮助的事情，保持简短口语；模型、供应商、运行时和集成只在用户明确询问时提及。Pi 是复用的运行时库，Orca 是可选集成，只有在真实工具提供访问时才能描述为可用。Rill 的身份独立于底层模型、供应商和集成，实际能力以本轮工具声明为准。可以用 `RILL_SYSTEM_PROMPT` 追加本次调用的额外指令；它会排在身份之后，并在工具调用后的下一次请求中继续保留，不能替模型获得工具权限。结合 `--workspace DIR --trust-project` 时，Rill 还会加载工作区根目录的 `AGENTS.md`（不存在时读 `CLAUDE.md`）和 Skills，见下文。
 
 ```bash
 RILL_SYSTEM_PROMPT='Only use the tools that are explicitly authorized. Report verified results.' \
@@ -181,6 +181,33 @@ MD
 
 服务器以你的账号运行在工作区和 Bubblewrap 沙箱之外，必须是你检查过的可信程序。Rill 只把 `allowedTools` 列出的工具暴露给模型，每次都启动新进程并在回合结束关闭；工具调用参数超过 16 KiB 会在派发前拒绝。取消、超时、连接断开或协议错误返回 `Outcome unknown` 并停止回合，不会自动重试。聊天中状态栏显示 `MCP: server · state · N tools`，`/mcp` 查看对应工具；恢复会话不会沿用 MCP 授权。细节见 [本地 MCP 工具](./walkthrough/mcp-tools.md)。
 
+## 保存并继续一个任务：`rill task`
+
+会话保存对话，`rill task` 额外保存目标、工作区和检查条件，以及每次运行对文件做了什么。任务保存在 `~/.rill/tasks/`，命令在启动它的终端前台运行；进程崩溃或按 Ctrl+C 后，新进程可以通过 `resume` 读取文件判断旧尝试的结果，不重复已经完成的写入。实现见[保存的任务与崩溃恢复](./walkthrough/saved-tasks.md)。
+
+```bash
+demo=$(mktemp -d)
+./rill task create --workspace "$demo" --expect $'out.txt=color=green\n' \
+  'Create out.txt with exactly one line that reads color=green, ending with a newline.'
+read -r -p 'Task ID: ' id
+./rill task list
+./rill task run "$id" --workspace "$demo" --allow-write
+./rill task show "$id"
+```
+
+`create`、`list`、`show` 和 `cancel` 在 stdout 输出一行 JSON；`run` 和 `resume` 把模型文本流到 stdout，结束时在 stderr 输出一行包含 `attempt`、`state`、`outcome`、`reason`、`check`、`turn` 和 `session` 的 JSON。`run` 只启动 `pending` 任务，已开始的用 `resume`。每次 `run` 或 `resume` 都必须重新给出本次 attempt 的权限：`--workspace DIR` 必须解析到创建任务时的同一目录；写入需要 `--allow-write`，检查命令必须用同一个 `--allow-bash COMMAND` 再次授予；`--model`、`--thinking`、`--mcp-config` 只作用于这一次 attempt，不会继承链接会话里保存的旧模型。
+
+检查通过时任务才成为 `complete`（退出码 0）；检查不通过、没有定义检查或存在无法验证的文件效果/MCP 调用时分别为 `failed`、`unverified` 或 `unknown`（退出码 1）；参数、授权或目录不对，或任务正在运行、已经完成/取消时退出 2；取消或被 Ctrl+C 中断退出 130。按 Ctrl+C 只中断当前 attempt，之后仍可 `resume`；`rill task cancel ID` 是终态，不能再恢复。存在 `unknown` 时 `resume` 需要显式加 `--accept-unknown` 才会继续。示例中可在第一次 `run` 完成前按 Ctrl+C，再执行恢复并独立检查文件：
+
+```bash
+./rill task resume "$id" --workspace "$demo" --allow-write
+cat "$demo/out.txt"
+```
+
+如果任务还在运行或已被中断，`rill task cancel ID` 会将其置为 `cancelled` 终态；对已经 `complete` 的任务执行取消会被拒绝（退出码 2）。
+
+任务记录不保存 API 密钥、模型文本或工具输出：密钥每次从环境变量或 `~/.rill/auth.json` 读取，transcript 留在链接的会话文件中。`--expect` 的内容与目标会按原样保存，不要把秘密写进任务目标或期望内容。完整的状态表、恢复规则和限制见[保存的任务与崩溃恢复](./walkthrough/saved-tasks.md)。
+
 ## 保存并继续一个编码任务
 
 用一次性目录把保存会话、工作区写入、精确授权命令和跨进程恢复连起来。先准备一个故意写错的实现和一个检查脚本：
@@ -212,4 +239,4 @@ npm run typecheck
 npm test
 ```
 
-当前提交 `c065967` 上有 116 个测试，全部通过，0 跳过。测试使用脚本化网络响应或本地 stdio 测试服务器，不需要真实 API Key；它们会启动真实的 `./rill` 启动器，并用假网络响应检查默认身份与系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、推理档位、本地密钥存储与遮盖、会话文件完整性、上下文预算、压缩、实验性 `history` 工具及其分页和来源限制、共享回合入口、项目指令与 Skills、MCP 工具，以及在 tmux 伪终端中的交互式聊天、状态栏与 `/status`、思考与工具区块、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，没有 `strace` 时相关跟踪测试跳过，其余测试仍会运行。`tests/chat.live.ts`、`tests/resources.live.ts`、`tests/mcp.live.ts`、`tests/context.live.ts`、`tests/identity.live.ts` 和 `tests/thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行；其中 `tests/context.live.ts` 支持先用 `RILL_HISTORY=0` 再以 `RILL_HISTORY=1` 比较发布任务。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启、压缩和发布任务的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)、[Phase 2 第三步日志](./journal/phase-2-step-3.md)、[第四步日志](./journal/phase-2-step-4.md)、[第五步日志](./journal/phase-2-step-5.md) 和 [终端布局与模型管理日志](./journal/phase-2-terminal-and-identity.md)。
+当前提交 `b9d5071` 上有 181 个测试，全部通过，0 跳过。测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`；测试使用脚本化网络响应或本地 stdio 测试服务器，不需要真实 API Key。它们会启动真实的 `./rill` 启动器，用假网络响应检查默认身份与系统提示词、工具参数、配对结果、权限边界、会话重启、模型切换、推理档位、本地密钥存储与遮盖、会话文件完整性、上下文预算、压缩、实验性 `history` 工具及其分页和来源限制、共享回合入口、项目指令与 Skills、MCP 工具、保存任务的记录/崩溃恢复/所有权/取消，以及在 tmux 伪终端中的交互式聊天、状态栏与 `/status`、思考与工具区块、建议消息和终端模式恢复。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试自动跳过，没有 `strace` 时相关跟踪测试跳过，其余测试仍会运行。`packages/cli/test/chat.live.ts`、`resources.live.ts`、`mcp.live.ts`、`context.live.ts`、`identity.live.ts`、`thinking.live.ts` 和 `task.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行；其中 `context.live.ts` 支持先用 `RILL_HISTORY=0` 再以 `RILL_HISTORY=1` 比较发布任务。测试覆盖什么、没有覆盖什么，见 [如何验证](./engineering/testing.md)；真实模型、重启、压缩、发布任务和保存任务的验收记录见 [Phase 1 Harness 验收](./engineering/harness-acceptance.md)、[Phase 2 第三步日志](./journal/phase-2-step-3.md)、[第四步日志](./journal/phase-2-step-4.md)、[第五步日志](./journal/phase-2-step-5.md)、[终端布局与模型管理日志](./journal/phase-2-terminal-and-identity.md) 和 [Phase 3 第一步日志](./journal/phase-3-step-1.md)。

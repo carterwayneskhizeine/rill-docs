@@ -4,7 +4,7 @@ title: Phase 1 Harness 验收
 
 源码基线：[`12a61d9`](https://github.com/carterwayneskhizeine/rill-agent/tree/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45)。
 
-本页记录 2026-12-27 在 `12a61d9` 上完成的 Phase 1 验收。Phase 1 的模型、循环、工具、会话与压缩规则继续由共享回合入口 `executeTurn()` 执行，`rill chat` 也复用这套入口；当前实现和 Phase 2 的验证见 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md)、[如何验证当前实现](./testing.md) 和 [Phase 2 第二步日志](../journal/phase-2-step-2.md)。
+本页记录 2026-12-27 在 `12a61d9` 上完成的 Phase 1 验收。Phase 1 的模型、循环、工具、会话与压缩规则继续由共享回合入口 `executeTurn()` 执行，`rill chat` 和 `rill task` 也复用这套入口；当前实现和 Phase 2 的验证见 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md)、[如何验证当前实现](./testing.md) 和 [Phase 2 第二步日志](../journal/phase-2-step-2.md)。
 
 2026-12-27，Rill 独立终端在 Linux 上通过了 Phase 1 的四个验收场景。验收报告记录在 [`docs/harness-acceptance.md`](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/docs/harness-acceptance.md)；本次提交 `12a61d9` 的运行时实现与 `50b6561` 相同，新增的是验收报告、3 个会话回归测试、[事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/12a61d92f5aaea8e8b9eaeb33bb863822bc83c45/postmortem/003-historical-tool-permission.md) 和文档。
 
@@ -25,10 +25,10 @@ git diff --check
 `npm test` 运行 53 个测试，全部通过，没有跳过或取消；仓库链接检查覆盖 306 个链接。只运行第六步新增的 3 个用例，可以使用测试名过滤：
 
 ```bash
-node --test --test-name-pattern='AfterWrite|previous write' tests/session.test.ts
+node --test --test-name-pattern='AfterWrite|previous write' packages/agent/test/session.test.ts
 ```
 
-这些测试使用脚本化 `fetch`，不需要真实 API Key。下面记录的真实模型结果来自提交 `12a61d9` 的验收报告；本次文档更新只重新运行了离线检查和文档构建，没有重新发起付费模型请求。
+这些测试使用脚本化 `fetch`，不需要真实 API Key。真实模型结果来自提交 `12a61d9` 的验收报告；本次文档更新只运行当前版本的离线检查与文档构建，没有重新发起付费模型请求。文中的测试与脚本路径后来随提交 `a6af62e` 移入各 package 的 `test/` 目录；下方固定提交链接保留验收当时的位置。
 
 ## 真实会话、模型切换与取消
 

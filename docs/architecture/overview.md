@@ -2,155 +2,144 @@
 title: 当前架构
 ---
 
-源码基线：[`265a373`](https://github.com/carterwayneskhizeine/rill-agent/tree/265a3732307ae1bd759eaad3ecb64c3f76d80b5d)。
+源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
 
-当前仓库由三个 Rill 终端客户端（`rill model`、`rill chat` 和 `rill task`）及它们共享的库组成。`package.json` 的运行时依赖是 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`、`@earendil-works/pi-tui`、`@earendil-works/pi-durable`、`@earendil-works/chord` 和 `proper-lockfile`；包版本采用日期形式 `YY.MMDD.N`（当前为 `26.1227.1`）。入口、包和测试各自负责一段职责：
+当前仓库由三个 Rill 终端客户端（`rill model`、`rill chat`、`rill task`）、一个本地运行时和它们共享的库组成。`package.json` 的运行时依赖是 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`、`@earendil-works/pi-tui`、`@earendil-works/pi-durable`、`@earendil-works/chord` 和 `proper-lockfile`；包版本采用日期形式 `YY.MMDD.N`（当前为 `26.1227.1`）。
+
+Pi Durable 是 Rill 的对话、工具调用、压缩、等待和任务调度运行时。一个常驻的 Linux 进程通过 Unix socket 为所有保存会话、聊天、保存任务和后台 worker 服务，并用一个 SQLite 数据库保存全部记录；普通 `rill model` 不带会话参数时在客户端内存里使用同一套对话适配器，不触碰共享数据库。入口、包和测试各自负责一段职责：
 
 ```mermaid
 flowchart TD
-    A["./rill model ..."] --> B["rill 启动器"]
-    C["./rill chat ..."] --> B
-    TK["./rill task ..."] --> B
-    B --> D["packages/cli/src/terminal.ts"]
-    B --> V["packages/cli/src/chat.ts"]
-    B --> TC["packages/cli/src/task.ts"]
-    V --> CV["chat-view.ts / status.ts / brand.ts / tool-view.ts"]
-    CV --> PT["@earendil-works/pi-tui 与 pi-coding-agent 显示组件"]
-    CV --> AU["auth.ts: credentialFilter()"]
-    D --> E["executeTurn() packages/agent/src/execute.ts"]
-    V --> E
-    TC --> TA["task.ts: runTask / cancelTask / inspect / flock"]
-    TA --> TPH["task-phase.ts: rill.task 阶段 / EvidenceDoc / Continue"]
-    TA --> TE["task-evidence.ts: journal / compare / verify"]
-    TPH --> E
-    TE --> DU["@earendil-works/pi-durable Harness + SQLite"]
-    TPH --> DU
-    E --> R["resources.ts: loadTurnResources"]
-    E --> SP["system-prompt.ts: buildTurnSystemPrompt"]
-    R --> SP
-    R --> RF["AGENTS.md、.agents/skills、RILL_SKILLS_DIRS、~/.agents/skills"]
-    E --> SK["skill-tool.ts: createSkillTool()"]
-    SK --> R
-    E --> W["prepareWorkspace() / workspacePath()"]
-    W --> WA["auth.ts: checkWorkspace()"]
+    A["./rill model ..."] --> L["rill 启动器"]
+    C["./rill chat ..."] --> L
+    TK["./rill task ..."] --> L
+    RT["./rill runtime [stop]"] --> L
+    L --> D["terminal.ts"]
+    L --> V["chat.ts"]
+    L --> TC["task.ts"]
+    L --> RS["runtime-server.ts"]
+    D --> RC["runtime-client.ts: call() / runTurn()"]
+    V --> RC
+    TC --> RC
+    RC -->|"未保存的一回合"| CV["conversation.ts: openConversations() in MemoryStorage"]
+    RC -->|"保存会话 / 任务 / 查询"| RS
+    RS --> RP["runtime-path.ts: ~/.rill/runtime.sqlite / .lock / .sock"]
+    RS --> CV
+    RS --> TA["task.ts: taskCommands()"]
+    RS --> TP["task-phase.ts: rill.task 阶段"]
+    CV --> DU["@earendil-works/pi-durable Harness"]
+    TP --> DU
+    TA --> DU
+    DU --> SQ["runtime.sqlite：conversations / tasks / submissions / documents"]
+    CV --> EXT["每回合临时 extension：GenerationTask / ToolTask / CompactionTask 钩子"]
+    EXT --> AI["pi-ai streamSimple 包装：预算、密钥、事件、错误脱敏"]
+    CV --> R["resources.ts: loadTurnResources()"]
+    CV --> SP["system-prompt.ts: buildTurnSystemPrompt / delegationInstructions"]
+    CV --> W["prepareWorkspace() / workspacePath()"]
     W --> WO["packages/tools/src/workspace.ts openWorkspace"]
-    E --> MC["mcp.ts: readMcpConfig / connectMcp"]
+    CV --> MC["mcp.ts: readMcpConfig / connectMcp"]
     MC --> PM["@earendil-works/pi-mcp McpClient + StdioTransport"]
-    PM --> MS["本地 stdio MCP 服务器（每回合一个进程）"]
-    E --> M["selectModel() / piAdapter(thinking).open() packages/ai/src/pi-model.ts"]
-    M --> AU
+    CV --> SK["skill-tool.ts: createSkillTool()"]
+    CV --> AU["auth.ts: credential() / credentialFilter()"]
     AU --> AA["~/.rill/auth.json 本地密钥 / <PROVIDER>_API_KEY 环境变量"]
-    M --> F["@earendil-works/pi-ai streamSimple"]
-    F --> G["模型供应商 API"]
-    E --> S["openSession / readSession packages/agent/src/session.ts"]
-    S --> SX["history.ts: historyTools（需已有摘要与 RILL_HISTORY=1）"]
-    S --> SM["Pi coding-agent SessionManager"]
-    S --> LK["proper-lockfile 跨进程锁 + 任务恢复锁等待"]
-    SM --> SJ["~/.rill/sessions JSONL"]
-    TA --> S
-    TA --> W
-    DU --> TJ["~/.rill/tasks/*.sqlite 与 .cancel 标记"]
-    E --> K["runTurn() packages/agent/src/turn.ts"]
-    K -->|"session / windowLimit / maxCalls"| CX["context.ts: createContext / prepare / contextSnapshot"]
-    CX -->|"history / planCompaction / compaction"| S
-    CX -->|"Pi AI 估算 + Pi generateSummaryWithUsage"| PC["Pi AI estimate / Pi coding-agent compaction"]
-    CX -->|"摘要请求与 maxTokens"| M
-    K --> L["runAgentLoop() @earendil-works/pi-agent-core"]
-    L --> F
-    L --> T["echo + 工作区工具 + skill + history + MCP 工具"]
-    T --> I["files.ts: Pi coding-agent 文件工厂 + Rill operations"]
-    T --> J["bash.ts: Pi coding-agent Bash 工厂 + Bubblewrap"]
-    T --> SK
-    T --> MC
-    I --> N["/proc/self/fd 逐段路径解析与原子写入"]
-    J --> O["/usr/bin/bwrap 只读 /work"]
-    L -->|"文本、思考、工具与用量事件"| K
-    K -->|"finish 报告"| E
-    E -->|"text / 统计 JSON"| D
-    E -->|"完整事件流"| V
-    D --> Q["stdout 文本 / stderr 统计 JSON / 退出码"]
-    V -->|"实验性 history 声明"| SX
-    V -->|"回合完成后"| SG["suggestion.ts: suggestNextMessage()"]
-    SG --> M
-    SG -->|"建议文本，不写会话"| CV
+    CV --> TR["task-results.ts: workerResult / deliverResult / taskResults"]
+    V --> CVV["chat-view.ts / status.ts / brand.ts / tool-view.ts"]
+    CVV --> PT["@earendil-works/pi-tui 与 pi-coding-agent 显示组件"]
+    TA --> S["archive.ts: 旧 .jsonl / .sqlite 任务保留"]
+    CV --> RES["resources.ts / system-prompt.ts / history.ts"]
 ```
 
 | 路径 | 职责 |
 |---|---|
-| [rill](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/rill#L1-L19) | Bash 启动器：识别 `model`、`chat` 和 `task` 子命令，分别用 `exec node` 启动对应 CLI；`chat` 分支清除 Pi TUI 调试变量 |
-| [packages/cli/src/terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/terminal.ts#L26-L120) | 单回合客户端：解析参数（含 `--thinking`）、列出模型或会话、校验工作区授权、`--trust-project`、`--skill`、`--mcp-config` 和 `RILL_CONTEXT_WINDOW`、准备并关闭工作区、把 `text` 写 stdout、把 `rejected` 和 `finish` 转成 stderr 与退出码 |
-| [packages/cli/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/task.ts#L42-L164) | 保存任务客户端：解析 `create`、`list`、`show`、`run`、`resume`、`cancel` 及各自选项，拒绝错位选项，输出 JSON 和退出码；把 attempt 的模型文本写 stdout、最终报告写 stderr |
-| [packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/chat.ts#L72-L582) | 交互式客户端：校验终端和工作区参数、启动备用屏幕 TUI、维护当前会话/模型/推理档位/提交状态、斜杠命令（`/model`、`/thinking`、`/login`、`/logout`、`/status`、`/mcp`、`/skills`、`/skill` 等）与按键、取消和进程信号、触发并作废建议、退出时恢复终端 |
-| [packages/cli/src/chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/chat-view.ts#L167-L465) | 交互视图：用 Pi TUI 的 `AssistantMessageComponent`、`UserMessageComponent`、`Editor`、`SelectList` 等渲染对话区、可见思考区块、工具区块、Markdown 回复、输入编辑器、隐藏密钥输入、选择框和过滤后的显示内容 |
-| [packages/cli/src/tool-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/tool-view.ts#L29-L66) | 工具区块：基于 Pi 的 `ToolExecutionComponent` 和 `renderDiff` 显示工具名、参数摘要、状态、输出长度折叠、diff 颜色、退出码和耗时 |
-| [packages/cli/src/status.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/status.ts#L119-L176) | 状态格式化：`statusReport()` 生成 `/status` 的完整六行信息，`statusLines()` 根据终端宽度把路径、分支、权限、模型显示名与 `Effort`、上下文输入预算重排为一行或两行页脚 |
-| [packages/cli/src/brand.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/src/brand.ts#L56-L104) | 启动画面：读取根 `package.json` 版本，绘制 `Rill` 字标（宽度低于 60 列或用紧凑模式时显示 `▐██ Rill`）与快捷键，按 `NO_COLOR` 和 `TERM` 关闭颜色 |
-| [packages/agent/src/system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/system-prompt.ts#L1-L33) | 主系统提示词：内置 Rill 身份与简短介绍规则、仅被询问时回答的当前模型 ID、可选的 `RILL_SYSTEM_PROMPT` 额外指令、授权工作区路径与文件读写权限、项目指令、Skill 目录和选中 Skill 正文，按固定顺序组合 |
-| [packages/agent/src/execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/execute.ts#L111-L234) | 共享回合入口：打开会话、检查提供方变化、选择模型（任务可设 `useSavedModel: false`）、加载项目指令和 Skills、解析选中 Skill、连接并关闭 MCP、准备并记录工作区授权、调用 `runTurn()`（含可选 `RILL_MAX_CALLS` 与 `toolJournal`）、保存结果与指标、统一输出 `TurnEvent`；`ExecuteSession` 支持 `onOpen`、`waitForLock` 和每次会话写入前的 `beforeSessionWrite` 检查 |
-| [packages/agent/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/task.ts#L1-L343) | 任务存储与前台运行：SQLite 文件与目录权限检查、request ID 校验与并发创建、Linux `flock` 单写者锁、只读快照查看、`inspect()` 状态投影、`.cancel` 请求标记、`runTask()` 等待 Durable 决策和 SIGINT 处理 |
-| [packages/agent/src/task-phase.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/task-phase.ts#L29-L227) | Pi Durable 任务定义：`rill.task` v1 的 `start`/`recover` 阶段、`rill.evidence` 文档、`Continue` 信号、`abort` 处理器、续写提示词，以及在 attempt 中调用 `executeTurn()` 并提交证据 |
-| [packages/agent/src/task-evidence.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/task-evidence.ts#L1-L258) | 任务证据：输入和证据 Pi Schema 校验、`TaskStoreError`、写入与工具日记、文件效果比较、`--expect`/`--check` 验证和会话修复文本 |
-| [packages/agent/src/resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/resources.ts#L1-L666) | 资源层：按信任状态加载项目指令，发现并按优先级去重 Skills，限制大小、数量、路径和链接，生成 Skill 目录/选中块，提供服务端读取正文与附件的受控函数和 `resourceSummary()` |
-| [packages/agent/src/skill-tool.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/skill-tool.ts#L16-L67) | `skill` 工具：按名字加载正文并列出附件，或在本回合已加载时读取一个相对路径文本附件；按回合去重，拒绝未加载资源的直接读取 |
-| [packages/agent/src/mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/mcp.ts#L27-L218) | 本地 MCP：严格解析单个服务器配置，用 Pi MCP 建立 stdio 会话、发现分页目录、限制数量与 Schema 子集，适配为 `AgentTool`，执行超时/取消/未知结果处理与状态回调 |
-| [packages/agent/src/turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/turn.ts#L137-L381) | Rill 的回合策略：系统消息、`echo` 工具、工作区/Skill/history/MCP 工具注入、可选的 `maxCalls` 上限、整批检查（含 MCP 16 KiB 参数限制）、可选 `ToolJournal` 在工具执行前后记录并可阻止调用、未知结果和 history/记录写失败终止、用量累计、结果过滤与脱敏、消息保存、失败判定、带思考与工具详情的 `TurnProgress` 事件；通过 `convertToLlm` 调用 `budget.prepare`，并把摘要和回复的 `maxTokens` 交给模型流 |
-| [packages/agent/src/history.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/history.ts#L1-L55) | 实验性 `history` 工具：只有会话已有摘要且进程设置 `RILL_HISTORY=1` 时启用；只搜索最近 512 条会话条目中的用户字符串文本，跳过被上下文编辑排除的条目，提供最多 5 个 `id offset` 命中结果和 768 字符分页，单次工具实例最多 4 次调用 |
-| [packages/agent/src/suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/suggestion.ts#L7-L167) | 建议消息：裁剪近期用户/助手文本、扣除输入估算空间、通过现有适配器发一次无工具请求、限制输出与超时、清洗和控制答案长度、拒绝重复与异常结果 |
-| [packages/ai/src/model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/ai/src/model.ts#L3-L57) | Rill 自己的 `ModelAdapter`、`ModelRequest`、`ModelConnection`（含可选的 `reasoning`）、`ModelResult`、`ModelCapabilities`（含可选显示名）和 `TokenUsage` 类型，引用 Pi AI 的 `TranscriptContext` 与流类型 |
-| [packages/ai/src/auth.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/ai/src/auth.ts#L13-L147) | 本地供应商密钥：检查 `~/.rill` 不在工作区内，校验 `~/.rill/auth.json` 的目录/文件权限、所有者、非链接、单硬链接、大小和格式，用跨进程锁做原子更新；按“本地文件优先、环境变量其次”解析密钥，并为终端显示收集需要遮盖的密钥 |
-| [packages/ai/src/pi-model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/ai/src/pi-model.ts#L12-L59) | 使用 Pi AI 的目录列出模型和读取能力（含显示名与思考档位）；校验模型、供应商密钥支持和所选推理档位，通过 `auth.ts` 取密钥，并把密钥与 `reasoning` 绑定到本回合的流式函数；把 `maxTokens`、`cacheRetention` 透传给 `streamSimple` |
-| [packages/agent/src/context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/context.ts#L6-L149) | 上下文策略：按模型窗口和 `RILL_CONTEXT_WINDOW` 计算输入/输出预算，估算消息、工具声明和本轮 live usage，在每次请求前决定直接发送或调用 Pi 生成摘要，检查摘要与压缩后的预算，记录 `context` / `compaction` 报告，并通过 `contextLimits()` / `contextSnapshot()` 向状态栏提供同一套估算 |
-| [packages/agent/src/session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/src/session.ts#L1-L413) | 会话目录与文件权限检查、按位置列出会话、`proper-lockfile` 跨进程锁与防误删锁目录的文件系统视图、恢复前完整性检查、通过 Pi `SessionManager` 重建投影历史、过滤旧 Skill 和 history 工具结果、摘要输入缩减、`SessionView`、压缩切点、追加与排除未回答用户消息；任务修复接口 `withSessionRepair()`、`hasSessionFile()` 和 `waitForSessionLock()` 等待旧锁后在 `checkedHistory(..., true)` 检查下为被中断的 attempt 补齐工具结果 |
-| [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/tools/src/index.ts#L8-L15) | 根据本轮授权从 `files.ts` 和 `bash.ts` 选取 `read`、`write`、`edit`、`bash` 工具，并可传入 `WriteHooks` |
-| [packages/tools/src/files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/tools/src/files.ts) | 调用 Pi coding-agent 的 `createReadTool`、`createWriteTool`、`createEditTool`，通过 operations 接入 Rill 的路径、读取、写入和精确匹配检查，并把可选的写入钩子绑定到调用 ID |
-| [packages/tools/src/workspace.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/tools/src/workspace.ts) | 通过打开的目录描述符逐级解析相对路径，拒绝链接、硬链接、非普通文件和越界路径；原子写入、并发修改检查、回读校验和可选的 `WriteCallHooks`（写入前记录旧/新哈希，替换前检查取消，回读后报告 `saved`） |
-| [packages/tools/src/bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/tools/src/bash.ts) | 调用 Pi coding-agent 的 `createBashTool`，通过 operations 只运行精确授权命令，并在只读 Bubblewrap 中执行、限制输出、超时和取消 |
-| [packages/tools/LICENSE](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/tools/LICENSE)、[packages/agent/LICENSE](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/LICENSE) | 保留适配测试与 Pi 上游代码的 MIT 许可说明 |
-| [packages/ai/test/model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/ai/test/model.test.ts) | 通过真实启动器和脚本化网络响应验证 `rill model`、供应商适配、工具循环与权限，以及显式 `RILL_MAX_CALLS` |
-| [packages/cli/test/providers.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/providers.test.ts) | 验证 `~/.rill/auth.json` 的权限隔离、链接与锁拒绝、`/login`/`/logout`、模型列表与密钥来源、`/thinking`、重启后的 `--thinking`、窄终端重排、彩色用户消息带和 `NO_COLOR`/`TERM=dumb` 显示 |
-| [packages/agent/test/session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/session.test.ts)、[packages/agent/test/history.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/history.test.ts) | 重启启动器，验证会话保存与恢复、模型切换、历史隔离、错误与未完成调用不进入下一请求、写入后失败/中断不重放、历史工具未重新授权被配对拒绝，以及忙碌、损坏和链接会话的拒绝；同时验证上下文预算、摘要失败、压缩切点、多次压缩后的条目 ID 保留、摘要输入中的旧 read 缩短、history 分页和来源限制，以及重启恢复 |
-| [packages/cli/test/chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/chat.test.ts)、[packages/cli/test/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/chat-work.test.ts)、[packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/chat-resources.test.ts) | 通过 tmux 伪终端验证交互式聊天、共享入口、输入与渲染、窗口调整、会话与模型切换、压缩显示、工作区授权、状态栏与 `/status`、思考与工具区块展开/滚动/重放、建议消息、项目指令与 Skills、失败取消、并发会话和终端模式恢复 |
-| [packages/agent/test/resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/resources.test.ts)、[packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/resources-cli.test.ts) | 验证项目指令的信任与边界、Skill 发现/优先级/诊断/大小限制、资源路径与链接拒绝、`skill` 工具去重、替换祖先目录的回归，以及真实启动器下的提示词顺序、请求体、压缩和 `~/.pi` 隔离 |
-| [packages/cli/test/mcp.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/mcp.test.ts)、[packages/cli/test/mcp-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/mcp-server.ts)、[packages/cli/test/mcp-fixture.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/mcp-fixture.ts) | 使用官方 SDK 驱动的真实 stdio 测试服务器，验证配置校验、分页与命名、失败关闭、输出限制、预算、未知结果不重试和聊天状态 |
-| [packages/agent/test/execute.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/execute.test.ts)、[packages/agent/test/interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/interface.test.ts) | 验证共享回合事件顺序、保存后解锁、任务证据写入失败时回合并配对结果、会话写入前检查拒绝后保持会话不变，以及品牌、窄终端页脚与完整状态报告、上下文快照、项目指令格式化、建议模块和 git 分支工具的单元行为 |
-| [packages/agent/test/agent-loop.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/agent-loop.test.ts) | 使用 `@earendil-works/pi-agent-core` 的公开 `agentLoop` 测试工具派发、截断与顺序批次取消，验证 Rill 的整批停止规则，并检查默认不限调用次数时可以完成十个不同文件检查 |
-| [packages/agent/test/durable.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/agent/test/durable.test.ts)、[packages/cli/test/task.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/task.test.ts) | 验证 Durable SQLite 任务数据库的并发创建、schema 迁移、损坏与版本拒绝、旧 JSONL 处理、文件权限与链接拒绝、未完成事务和 MCP 指纹去重；通过真实 `./rill task` 与脚本化 provider 在写入各阶段 SIGKILL、修改文件、并发 `resume`、取消、挂起写者、MCP 中断/超时和不可读文件，检查恢复结论、会话修复和授权边界 |
-| [packages/tools/test/tools.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/tools/test/tools.test.ts) | 在真实临时目录和进程中验证文件工具、并发修改检查、Bubblewrap 沙箱和写入钩子在写入前/回读后的触发顺序 |
-| [packages/cli/test/chat-pty.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/chat-pty.ts)、[packages/cli/test/chat-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/chat-fetch.ts)、[packages/cli/test/resources-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/resources-fetch.ts)、[packages/cli/test/task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/task-fetch.ts)、[packages/cli/test/task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/task-provider.ts)、[packages/cli/test/chat.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/chat.live.ts)、[packages/cli/test/resources.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/resources.live.ts)、[packages/cli/test/mcp.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/mcp.live.ts)、[packages/cli/test/identity.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/identity.live.ts)、[packages/cli/test/thinking.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/thinking.live.ts)、[packages/cli/test/task.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/packages/cli/test/task.live.ts) | 交互与资源测试的 tmux、脚本化网络助手，以及需要 `OPENCODE_GO_API_KEY` 显式运行的真实身份、推理请求、聊天、资源和保存任务测试 |
-| [postmortem/002-optional-tool-arguments.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/002-optional-tool-arguments.md)、[postmortem/003-historical-tool-permission.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/003-historical-tool-permission.md)、[postmortem/004-skill-history-and-paths.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/004-skill-history-and-paths.md)、[postmortem/005-context-recovery.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/005-context-recovery.md)、[postmortem/006-thinking-level.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/006-thinking-level.md)、[postmortem/007-assistant-identity.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/007-assistant-identity.md)、[postmortem/008-task-recovery.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/008-task-recovery.md)、[postmortem/009-durable-resume.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/009-durable-resume.md) | 记录可选参数严格采样、历史写入权限误判、Skill 历史残留与祖先目录逃逸、上下文恢复、推理档位记录错误、模型从 Skill 推断身份与权限、任务恢复旧证据和错误领取 attempt，以及 Durable 休眠发布被误当成新决策的事故及回归 |
-| [docs/harness-acceptance.md](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/docs/harness-acceptance.md) | Phase 1 真实模型验收场景、用量和证据边界 |
+| [rill](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/rill#L1-L28) | Bash 启动器：识别 `model`、`chat`、`task`、`runtime` 子命令；`chat` 清除 Pi TUI 调试变量，`runtime` 启动前台运行时或发送 `stop` |
+| [packages/cli/src/runtime-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-server.ts#L17-L224) | 本地运行时：独占 `runtime.lock`、检查 `~/.rill` 和数据库文件权限、移除陈旧 socket、打开共享 `Harness`、恢复时中止失去启动权限的原生运行并排除未回答输入、提供按行 JSON 的 socket 操作表 |
+| [packages/cli/src/runtime-client.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-client.ts#L13-L118) | 客户端连接：按需启动分离的运行时进程、发送 `{ op, args }` 并转发事件与结果、通过写 `cancel` 行取消当前请求、收集环境密钥、`rill model` 未保存回合的内存路径 |
+| [packages/cli/src/runtime-path.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-path.ts#L6-L20) | 私有 `~/.rill` 目录与 `runtime.sqlite`、`runtime.lock`、`runtime.sock` 路径检查 |
+| [packages/cli/src/terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/terminal.ts#L15-L120) | 单回合客户端：解析参数、列出模型或会话、校验工作区授权与 `--mcp-config`、`RILL_CONTEXT_WINDOW`，准备并关闭工作区，把事件格式化为 stdout 文本、stderr JSON 和退出码 |
+| [packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/chat.ts#L74-L729) | 交互式客户端：在备用屏幕中维护当前会话、模型覆盖、推理档位、资源、MCP 状态、建议、后台任务计数和结果通知，处理 `/tasks` 等斜杠命令、按键取消和进程信号 |
+| [packages/cli/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/task.ts#L64-L222) | 任务 CLI：`create`、`dispatch`、`list`、`wait`、`show`、`run`、`resume`、`cancel`，支持 `--workline` 的派发、筛选和等待，拒绝错位选项，输出 JSON、模型文本和退出码 |
+| [packages/agent/src/conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L114-L635) | 共享对话适配器：打开和查询会话、`Location` 与工作区默认会话、把 Durable 模型流包装为带预算/密钥/事件/脱敏的 `streamSimple`、每回合安装工具与钩子 extension、提交输入并等待结果、维护摘要用量、提供 `delegate`/`task_status` 协调和当前报告摘要 |
+| [packages/agent/src/system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/system-prompt.ts#L1-L53) | 主系统提示词：内置 Rill 身份、仅被询问时的模型 ID、`RILL_SYSTEM_PROMPT`、工作区权限、项目指令、Skill 目录和选中 Skill 正文；定义 `delegate`、`task_status` 工具与委派说明 |
+| [packages/agent/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task.ts#L25-L332) | 任务准入与控制：`createTask()` 在源会话事务中创建任务/工作线子任务、worker conversation 和被动准入收据；`inspect()` 状态投影（含 `queued`/`waiting`）；`startTask()` 读取内存授权并用 `Continue` 信号唤醒；`cancelTask()`、`runTask()`、`dispatchTask()`、`resumeWorker()`、`workerStatus()`、`currentResult()`、`activity()`、`acknowledge()` 与 `coordination()` |
+| [packages/agent/src/task-phase.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-phase.ts#L39-L294) | `rill.task` v1 定义：`start`/`recover` 阶段、`EvidenceDoc` 文档族、`Continue` 信号、`abort` 处理、attempt 提示词，以及在 attempt 中调用 `conversations.run()` 并提交证据和结果收据；影响后台 worker 的两槽并发队列也在这里 |
+| [packages/agent/src/task-evidence.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-evidence.ts#L1-L261) | 任务证据：输入 Schema（含 `workline`/`readOnly`）、`TaskStoreError`、写入与 MCP/Bash 日记、文件效果比较、`--expect`/`--check` 验证、未知结果判断和 Bash 指纹去重 |
+| [packages/agent/src/task-results.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-results.ts#L1-L66) | 后台结果：`workerResult()` 生成含工作线的有界报告，`deliverResult()` 以稳定 request ID 写入源会话，`taskResults()` 按当前 attempt 过滤读取，`Displayed` 保存已确认显示的条目 |
+| [packages/agent/src/workline.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/workline.ts#L1-L33) | 工作线：`Workline` 父任务用 `ownedTasks()`/`allSettled` 等待子任务，`worklineOwner()` 按会话和名字复用或创建父任务 |
+| [packages/agent/src/archive.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/archive.ts#L1-L44) | 旧任务归档：识别 `~/.rill/tasks` 的 `.jsonl`/`.sqlite` 为 `legacy`，创建新任务前保留并拒绝重复 request ID |
+| [packages/agent/src/session.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/session.ts#L1-L57) | 会话视图类型和 `historicalMessage()`：模型与压缩投影中省略旧 Skill/history 工具结果，并移除被输出长度截断、未执行的工具调用片段 |
+| [packages/agent/src/turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/turn.ts#L14-L88) | 公共工具类型：`echo`、`ToolJournal`、`completedTool()` 与终端事件 `TurnProgress`；Durable 的 `defineTool` 由 `conversation.ts` 包装 |
+| [packages/agent/src/context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/context.ts#L1-L58) | 上下文预算：根据模型窗口、输出上限和 `RILL_CONTEXT_WINDOW` 计算输入预算、估算消息与压缩报告 |
+| [packages/agent/src/resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts) | 资源层：按信任状态加载项目指令、发现并去重 Skills、限制路径与链接、生成目录和选中块、受控读取正文与附件 |
+| [packages/agent/src/mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/mcp.ts) | 本地 MCP：严格配置、Pi MCP stdio 会话、分页发现、Schema 子集、参数与输出限制、未知结果分类 |
+| [packages/agent/src/history.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/history.ts) | 实验性 `history` 工具：只有进程设置 `RILL_HISTORY=1` 且会话已有摘要时启用，搜索最近 512 条会话条目中的用户文本 |
+| [packages/agent/src/suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/suggestion.ts) | 建议消息：一次独立、无工具、受限且有超时的模型请求，结果只进入编辑器 |
+| [packages/ai/src/model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/model.ts#L1-L57)、[pi-model.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/pi-model.ts#L8-L59) | `ModelAdapter`、`TokenUsage`、模型能力与基于 Pi AI 目录的适配器；聊天列出模型、读取能力、切换和绑定密钥时使用 |
+| [packages/ai/src/auth.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/auth.ts) | 本地供应商密钥：私有文件校验、原子更新、本地文件优先于环境变量、`credentialFilter()` 显示遮盖和 `checkWorkspace()` |
+| [packages/tools/src/workspace.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/workspace.ts) | 工作区文件操作：固定目录描述符逐段解析、原子写入、并发修改检查、回读校验、可选 `WriteCallHooks` |
+| [packages/tools/src/files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/files.ts)、[bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/bash.ts) | 调用 Pi coding-agent 的 `read`、`write`、`edit` 与 `bash` 工具工厂，通过 operations 接入 Rill 的路径、写入、精确匹配和 Bubblewrap 沙箱 |
+| [packages/cli/src/chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/chat-view.ts)、[status.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/status.ts)、[tool-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/tool-view.ts)、[brand.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/brand.ts) | 交互视图：对话区、思考与工具区块、编辑器、选择框、页脚重排、`/status` 六行信息、启动字标和显示脱敏 |
+
+## 一次回合怎样完成
+
+1. **客户端选择路径。** `rill model` 不带 `--new-session` / `--session` 时，[`runTurn()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-client.ts#L93-L118) 在客户端进程里用 `MemoryStorage` 打开同一套 `openConversations()`，不连接共享运行时，也不留下 Durable ID。带会话参数、`rill chat` 和 `rill task` 都通过 `~/.rill/runtime.sock` 把请求交给常驻运行时。
+2. **对话适配器准备本轮能力。** [`openConversations().run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L300-L623) 检查当前会话是否已有回合在跑、保存的模型供应商是否符合当前客户端预期，选择本次模型和推理档位，从内存设置或 `~/.rill/auth.json` 取当前供应商密钥，打开工作区、读取项目指令与 Skills、连接本次授权的 MCP 服务器。保存会话和任务只保存模型选择；授权和密钥只属于本次启动。
+3. **Durable 执行循环。** Rill 把本轮工具注册为 Durable `defineTool`，安装一个名为 `rill-turn-<turn>` 的临时 extension，其中 `GenerationTask` 钩子在模型响应后检查整批调用，`ToolTask` 钩子在每次工具前后施加批量停止规则，`CompactionTask` 钩子保护当前回合。随后 [`conversation.submit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L581-L585) 提交带 `requestId: turn` 的用户输入，Durable 负责生成、工具调度、结果配对、压缩和提交事务。
+4. **Rill 在模型流周围施加策略。** 进程级 `builtinModels().streamSimple` / `completeSimple` 被包装：按 `sessionId` 找到当前内存 launch，没有当前 launch 或已取消时拒绝；在每次请求前按当前系统提示词、工具声明和历史估算 token，超出预算就停止；把密钥和 `maxTokens` 传给 Pi；累计用量、转发文本/思考/工具/压缩事件；把供应商错误替换为固定消息并去掉原始诊断。摘要请求单独走 `completeSimple`，不出现在聊天回复里。
+5. **结果落到会话。** Durable 保存消息、工具结果、压缩摘要和提交状态。Rill 等待 `submission.wait()`、`waitForIdle()` 和取消完成，必要时写入排除未回答用户消息和更新 `SummaryUsage` 的上下文编辑，关闭 MCP，读取会话视图并发出 `finish` 报告。运行时在失去客户端连接或重新启动后，会中止没有原地活动 launch 的原生运行，并要求下次显式提供新授权。
+
+## 存储与所有权
+
+[`openRuntime()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-server.ts#L17-L48) 用 `openNodeSqliteStorage()` 打开 `~/.rill/runtime.sqlite`，先创建一个 `Harness`，再把 `rill-tasks` extension 安装到 registry。数据库结构由 Pi Durable SQLite 适配器维护，Rill 存入：
+
+| 记录 | 内容 |
+|---|---|
+| `conversations` 与 `entries` | 数值型原生 conversation ID、归属关系、每条对话的 transcript 和上下文编辑；worker 历史从空开始 |
+| `tasks` | Durable 的原生生成、工具和压缩任务，Rill 的 `rill.task` 保存任务、检查点、信号和终态，以及 `rill.workline` 工作线父任务 |
+| `submissions` | 用户输入、等待与结算状态、按会话划分的 request ID，以及被动的任务准入和结果收据 |
+| `documents` 与 `document_revisions` | `Location`、`WorkspaceConversations`、`SummaryUsage`、`LiveDoc`、`Displayed` 等会话级文档，按原生任务 ID 保存的 `EvidenceDoc` 文档族，以及按会话和名字保存的 `rill.workline-owner` 文档族 |
+
+[`Location`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L34-L36) 记录 `cwd`、`workspace`、`role`（`main`、`chat`、`worker`）和创建时间。第一个启动默认聊天的位置绑定根会话；其他工作区各有独立、稳定的默认会话；`/new` 创建新的 `ownerless` 会话。`riff model` 的未保存回合也调用 `open()`，但存储在内存里，结束后丢弃。
+
+归档记录保存在 `~/.rill/sessions/*.jsonl` 和 `~/.rill/tasks/` 下按任务分开的 `.jsonl`/`.sqlite` 文件中，当前运行时只作为归档保留。客户端遇到 36 位 UUID 会话 ID 会提示该 JSONL 已归档；`archive.ts` 把任务文件标为 `legacy`，创建新任务前仍检查其中保存的 request ID，避免重复使用。访问方法见 [历史记录](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/cli.md#historical-records)。
+
+## 保存任务与后台 worker
+
+保存任务和后台任务共用 `rill.task` 任务、`EvidenceDoc` 文档族和文件验证规则，区别是任务归属和启动方式：
+
+- **前台任务**由根会话创建，`rill task run` / `resume` 在客户端命令行等待本次 attempt 完成。源命令行进程把 `TaskGrants`、事件回调和 `AbortSignal` 放在运行时的内存 `launches` 表中；Durable 阶段读取该 launch 才调用模型和工具。
+- **后台任务**由某个保存对话创建，`conversation.ts` 注入的 `delegate` 工具或 `rill task dispatch` 通过同一个准入事务创建任务、独立 worker conversation 和被动准入收据。同回合的每个调用用 turn ID 加调用 ID 哈希成独立 request ID，因此一次可委派多个目标。worker 有空的初始历史、自己的模型选择、当前授权工具和默认最多 24 次模型请求的预算；它看不到源对话的 transcript，也没有 `delegate`、`task_status`、未授权的 `bash` 或未授权 MCP 工具。`readOnly: true` 的任务输入会在每次 launch（包括 resume）清空 write、Bash 命令和 MCP。
+- **工作线**：带 `workline` 名字的后台子任务以原生 `ownership: { kind: "task", taskId }` 归属一个 `rill.workline` 父任务。`worklineOwner()` 按 `[源会话, 名字]` 复用活跃父任务，或在其终态/取消后创建新父任务；父任务阶段用 `runtime.ownedTasks()` 和 Durable 的 `allSettled` 等待当前子任务，等待期间新增的子任务也会被重新观察。任务输入保留 `workline` 名字，`durable.owner` 显示父任务 ID；取消一个子任务不影响其他子任务。
+- **并发与等待**：`task-phase.ts` 的运行时闭包把后台 worker 同时进入执行阶段的数量限制为 2；多出的任务在某任务暂停/终态后进入 `queued` 队列，取消 queued 任务不会打开工作区或请求模型。`rill task wait ID... | --workline NAME` 观察被选任务的下一次休眠或终态边界（包括等待授权的 `waiting`），返回当前 JSON 报告而不取消任务；聊天和 `task_status` 读取相同的 `workerStatus()` 投影。
+- **结果交付**在提交 attempt outcome 的同一个 SQLite 事务中完成。前台成功任务写入 `rill.result:<task>` 结果条目；后台任务通过 `deliverResult()` 以 `rill.worker-result:<task>:<attempt>:<outcome>` 为 request ID 调用源会话的 `admit()`，写入被动的 `rill.task-result` 条目，不启动新回合，也不打断正在进行的对话。报告匹配当前任务状态、worker conversation 和 attempt 数量，永久取消时清空回答。聊天通过 `activity` 读取确认游标之后的结果并在空闲时显示，再调用 `acknowledge` 更新 `Displayed` 文档；后续用户回合最多带入最近五条当前报告摘录，并标明报告是数据而不是指令。保存对话有任务后，模型还可以通过 `task_status` 查询最近 16 个任务/工作线的当前状态，旧状态快照在后续历史投影中省略。
+- **证据**保存在 [`EvidenceDoc`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-phase.ts#L39-L43) 文档族中，按原生 task ID 索引，`checkpointWhen` 每累积 16 个 delta 压缩一次。Durable 完成任务后会回收 task 作用域文档，因此证据放在会话文档族里，任务终态结算后仍可查看。每条 attempt 记录写入/编辑效果、Bash/MCP 调用及指纹、检查结果、用量摘要、outcome，以及后台 worker 的有界最终回答（默认最多 4,000 字符，已遮住已知密钥）。
+
+保存任务的状态、证据、恢复顺序和限制见[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)；委派、工作线、并发队列、等待命令和聊天操作见[后台任务、工作线与委派](../walkthrough/background-tasks.md)。
 
 ## 模块边界与设计取舍
 
-- **Rill 拥有策略，npm 包提供机制。** Rill 决定默认身份、系统提示词顺序、模型与推理档位校验、本地密钥文件及其优先级、项目规则、Skill 目录与加载策略、MCP 配置信任、工具集合、权限、可选的调用上限、上下文预算与压缩策略、保留哪些消息、存储位置、界面的状态呈现以及回合何时成功或失败。模型访问和 token 估算使用 `pi-ai`，Agent Loop 使用 `pi-agent-core` 的 `runAgentLoop`，摘要生成、文件/Bash 工具、frontmatter 解析、会话存储以及思考/工具/消息显示组件使用 `pi-coding-agent` 的 `generateSummaryWithUsage`、`parseFrontmatter`、`SessionManager`、`AssistantMessageComponent`、`UserMessageComponent`、`ToolExecutionComponent` 等，MCP 协议与进程清理使用 `pi-mcp`，参数 Schema 使用 `pi-schema`，终端输入与布局使用 `pi-tui` 的公开组件，保存任务的阶段、信号、文档和 SQLite 事务使用 `pi-durable` 和 `chord` 的公开接口，跨进程会话锁使用 `proper-lockfile`，任务数据库的跨进程互斥使用 Linux `flock`。Rill 不启动 Pi CLI，不加载 `~/.pi` 的个人配置、扩展、Skill 或记忆。
-- **三个客户端共用一个回合入口。** `rill model`、`rill chat` 和 `rill task` 都通过 `executeTurn()` 打开会话、选择模型、加载资源和 MCP、调用 `runTurn()`、保存结果并关闭会话与服务器。`terminal.ts` 只负责把事件格式化成 stdout/stderr；`chat.ts` 把同一组事件交给 `chat-view.ts` 显示；`task.ts` 的 CLI 只负责参数和 JSON 输出，任务定义在 Pi Durable 的阶段中通过同一入口执行每次 attempt。这样会话锁、模型提供方变化检查、上下文压缩、资源信任、MCP 权限和错误脱敏不会在各入口出现差异。
-- **Model Adapter 与 Agent Loop 分离。** `pi-model.ts` 只负责选模型、取密钥、透传输出选项、读取模型能力并调用 Pi AI；它不知道工具的权限和消息历史。Agent Loop 决定何时把工具结果送回模型。`ModelAdapter` 可以替换，而不用改工具代码或建议模块。
-- **交互终端的界面只消费事件和状态。** `chat.ts` 维护当前会话、模型覆盖、推理档位、提交状态、取消控制器、项目资源、选中 Skill、MCP 状态和轮次指标；`chat-view.ts` 不直接读写会话或调用模型，只绘制传进来的状态。页脚只保留工作区路径、可省略的 git 分支、权限摘要、模型显示名与 `Effort`、输入预算剩余百分比，并按 40、60、80、120 列等宽度重排为一行或两行；`/status` 通过 `statusReport()` 显示会话、完整模型 ID、支持的推理档位、精确 Bash 授权、工具列表、上一回合用量与耗时、建议开关、项目指令、Skills、MCP 和选中 Skill。权限来自 `prepareWorkspace()` 返回的真实 `write`/`commands`，上下文显示来自 `context.ts` 的共享估算，模型能力来自适配器，项目指令和 Skill 数量来自当前 `TurnResources`，MCP 状态来自 `mcp` 事件；git 分支只通过固定的只读 `git` 命令查询，不会取得工具授权。终端显示的文本经过 `credentialFilter()` 和环境变量/本地密钥登记值遮盖，也会遮住常见凭据字段；这只影响屏幕显示，不修改发给模型或保存到会话的原始数据。
-- **可见思考与工具结果由 Pi 组件分区显示。** `turn.ts` 把非脱敏的 `thinking_delta` 转成 `thinking` 事件，并在思考块结束时发出 `thinking_end`；`text`、`thinking` 和 `reply_end` 都携带当次助手消息，`tool` 事件携带参数、输出、diff、耗时和结果标签。`chat-view.ts` 使用 `AssistantMessageComponent` 将可见思考与 Markdown 回答分开渲染，用 `tool-view.ts` 的 `ToolExecutionComponent` 绘制每个调用，默认折叠到四行，点击或 `Ctrl+O` 展开，diff 用 `renderDiff()` 着色；`Page Up`/`Page Down` 滚动备用屏幕。会话保存的可见思考与工具内容可在恢复时重放，不需要重新联系模型。`runTurn` 同时把适配器返回的 `reasoning` 传给 `runAgentLoop`，避免 Pi 把显式高推理请求记录成 `off`（[事故 006](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/006-thinking-level.md)）。
-- **资源在每回合重新读取，信任不随会话保存。** `resources.ts` 只在 `--trust-project` 时加载工作区根 `AGENTS.md`（缺失时回退 `CLAUDE.md`）和项目 Skills；`RILL_SKILLS_DIRS` 与 `~/.agents/skills` 提供额外目录。项目指令、Skill 目录元数据和手动选中的 Skill 正文进入当前系统提示词和同一上下文预算，但不写入历史消息；保存的会话不记录系统提示词、项目指令、选中正文或信任状态。旧回合成功的 `skill` 工具结果保留在本地 JSONL 和调用配对中，在模型和压缩投影中替换为省略提示，详见 [项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)。
-- **Skill 渐进披露，读取路径逐段固定。** 系统提示词只列 Skill 名字、描述和来源；`skill` 工具按需返回正文和有界附件路径，资源读取要求同回合已加载该 Skill，且拒绝绝对路径、`..`、`file://`、`~`、链接、硬链接、非普通文件和非法 UTF-8。每次打开都从固定目录描述符沿 `/proc/self/fd` 逐段使用 `O_NOFOLLOW`，发现之后替换祖先目录也不能逃出作用域。参见 [事故 004](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/004-skill-history-and-paths.md)。
-- **MCP 是独立的信任边界。** 本地服务器以用户身份在工作区与 Bubblewrap 之外运行；Rill 只在 `--mcp-config` 指定单个绝对程序时启动它，父进程只传固定 `PATH`/`LANG` 和配置里的字面 `env`。连接和发现受 5 秒共用截止时间、分页和工具数量限制，Schema 只接受可声明且能本地校验的子集。每次调用有独立超时和取消，参数最多 16 KiB；取消、超时、协议错误和丢失回复都返回 `Outcome unknown` 并终止回合，不自动重试。每回合新建进程，恢复会话不沿用 MCP 授权，详见 [本地 MCP 工具](../walkthrough/mcp-tools.md)。
-- **建议消息是独立、可丢弃的辅助请求。** `suggestion.ts` 只在正常结束且已释放会话锁的回合后运行一次，发送最近三轮用户和助手文本，无工具、无系统提示，输入和输出都有上限并受超时控制；结果只进入编辑器，不保存到会话，用量单独统计。新回合、游离输入、切换会话或模型、关闭开关都会取消并拒绝迟到结果。
-- **会话是可选的持久化记录。** `rill model` 默认调用既不读取也不写入会话，使用 `--new-session` 或 `--session ID` 时才保存；`rill chat` 会自动保存当前会话。`session.ts` 先检查专用私有目录和其中所有 `.jsonl` 文件没有链接、权限过宽或非普通文件，再用 `proper-lockfile` 锁住会话文件，直到最后一次追加完成才释放。恢复前要求文件以换行结束、条目组成一条连续的历史链，并且最后一条是 `rill.turn` 结果记录；未完成的回合一概拒绝继续，因为其中的工具可能已经改变工作区。每个用户消息、经过脱敏的助手请求回复、配对的工具结果和正常完成的回复都会实时保存；未得到回答的用户消息会在结束时从模型上下文排除，但原始记录保留。写入成功后即使下一请求失败或中断，已保存的调用与结果仍是一对，重启不会自动重放。`SessionManager.buildSessionProjection()` 提供应用了上下文编辑和已有压缩的消息投影，Rill 用它组装历史和规划压缩切点，并在恢复和压缩时保留原始条目 ID。
-- **会话与工作区绑定，但不与授权绑定。** `rill chat` 用工作区解析后的真实路径作为 `SessionLocation` 的 `cwd` 和 `workspace`，因此从任意目录启动都能列出并打开该工作区的会话。启动时传入的 `--allow-write`、`--allow-bash`、`--trust-project`、`--mcp-config` 和通过 `/skill` 选中的 Skill 只属于当前进程或当前消息，推理档位也只属于当前进程；它们都不写入会话记录，恢复会话不会恢复它们。模型选择会随会话保存；回合开始时 `executeTurn()` 比较会话 `revision`，另一个进程推进会话后会刷新界面；如果保存的模型提供方被改变，则要求先用 `/resume` 重新确认再发送历史。
-- **每次请求都检查上下文预算。** `context.ts` 在 `convertToLlm` 阶段接收当前消息，按当前系统指令、项目指令、Skill 目录或选中正文、工具声明、恢复历史和本轮消息估算 token；`RILL_CONTEXT_WINDOW` 只能降低模型窗口。超限且存在会话时，Rill 在本回合最多发起一次摘要，摘要把更早的完整回合压缩成检查点，当前回合保持完整。摘要请求不带工具，使用同一个模型连接，计入 `modelCalls` 和 `usage`；摘要请求放不下、输出超限、取消、失败，或压缩后仍超出输入预算时，回合停止且不写入压缩条目。详见 [上下文预算与压缩](../walkthrough/context-compaction.md)。
-- **系统指令由 Rill 提供并随每轮请求保留。** `system-prompt.ts` 的 `buildTurnSystemPrompt(model, resources, selected, workspace)` 先写入 Rill 的内置身份、简短介绍规则和仅被询问时使用的当前 `provider/model ID`，再按顺序加入可选的 `RILL_SYSTEM_PROMPT`、有工作区时的授权路径与文件读写权限、项目指令、Skill 目录和选中 Skill 正文；三个客户端通过 `executeTurn()` 使用同一份提示词，`rill chat` 的上下文估算也调用同一函数。系统消息即使没有任何资源和额外指令也包含 Rill 身份，提示词和 Skill 本身都不授予工具权限。Orca 只有在真实工具提供访问时才能描述为可用。恢复已保存的会话时，系统指令、项目指令、Skill 目录和工具授权都以当前调用为准，不会从历史恢复；摘要只作为历史，不会成为当前系统指令。`prepareWorkspace()` 还会用 `auth.ts` 的 `checkWorkspace()` 拒绝把 `~/.rill` 或其子目录作为工作区，因为本地密钥、会话与任务数据库都存放在那里。身份边界来自[事故 007](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/007-assistant-identity.md)：模型曾把模拟的 Orca Skill 误当成自己的工作区来源，或在只读启动中声称可以写入；`8be2013` 进一步让一般介绍保持简短，不主动展开模型或运行时细节。
-- **密钥绑定到整个回合，本地文件优先于环境变量。** `piAdapter(thinking).open()` 先通过 `auth.ts` 的 `credential(provider)` 读取 `~/.rill/auth.json` 中该供应商的密钥，没有时再读并裁剪 `<PROVIDER>_API_KEY`；本地密钥文件要求 `~/.rill` 权限 `0700`、文件 `0600`、属于当前用户、单硬链接、不是链接、最多 1 MiB，更新时持有跨进程锁并原子替换。`open()` 把密钥和所选推理档位一起闭包在返回的 `stream` 函数里，请求中不能切换到另一个供应商，也不会在缺少某个供应商密钥时回退到另一个供应商的密钥。摘要、正常回复和建议请求各自通过 `open()` 使用所选供应商的密钥；MCP 子进程不继承这个环境变量。`/login` 只在隐藏输入框中接收密钥；`/logout` 删除本地项并报告是否仍有环境变量来源。`--thinking`、`/thinking` 只接受 Pi 为所选模型提供的档位，模型切换不支持当前档位时会重置并提示。
-- **调用上限是可选的。** 默认情况下 `runTurn` 的 `maxCalls` 是 `Infinity`，不随工具数量变化。只有设置环境变量 `RILL_MAX_CALLS` 时才按正整数限制本回合累计的模型请求数和工具调用数；非法值在联系模型前让回合失败并返回 `RILL_MAX_CALLS must be a positive integer.`。压缩摘要仍占用一次模型请求，压缩前要求至少还留有一次请求给回答；实验性 `history` 工具自身每次工具实例最多调用四次，不受这个环境变量控制。
-- **整批检查先于执行。** `runTurn` 在 `runAgentLoop` 派发工具前，用 `checkBatch` 检查整条助手消息：调用 ID 是否齐全、是否有重复、参数 JSON 是否符合工具 Schema（MCP 参数额外限制 16 KiB）、工具是否本轮启用、是否重复调用相同工具和参数。一个批量中任一调用不可用或格式错误，整批都不会执行。
-- **过滤内部消息并脱敏校验错误。** `pi-coding-agent` 会声明一些只供 CLI 使用的消息类型；`runTurn` 的 `convertToLlm` 只允许 `system`、`user`、`assistant`、`toolResult` 进入模型请求，并把恢复的历史插在当前系统消息之后、本轮消息之前，随后调用 `budget.prepare`。Pi 可能在 `beforeToolCall` 之前就因 Schema 失败并把原始参数写进错误文本，所以 Rill 按 `toolCallId` 记录自己的拒绝原因，在发送和保存 `toolResult` 时都替换为 Rill 的固定拒绝说明。
-- **保存失败不可静默忽略。** 保存会话消息时如果追加失败，`runTurn` 会抛出固定的 `Could not save the session.`，不会被通用的供应商错误包装吞掉；`executeTurn()` 捕获后向客户端发出 `rejected` 事件，提示 `Turn interrupted. Check the session and workspace before retrying.` 并以非零退出码结束。
-- **工具顺序执行。** Rill 在配置中固定使用 `toolExecution: "sequential"`。文件修改、检查和后续读取按模型给出的顺序发生，便于解释状态和失败原因；某一调用执行失败后，同一批剩余调用标记为 `blocked` 并被跳过。取消时 `finishTurn` 让 Pi 先为批次中每个调用补齐配对结果，再结束循环；MCP 结果不确定时同样停止循环。
-- **权限由代码执行，不靠提示词。** 工作区路径每次启动或调用重新授权；Rill 在把路径交给 Pi 之前先用目录描述符逐段解析，并在 operations 内只操作已检查的文件句柄。Pi 的 `edit` 允许模糊匹配、Bash 默认会把超长输出写入宿主机临时文件，所以 Rill 在 Pi 计算差异前要求唯一字面匹配，并在传给 Pi 的输出处理器之前只保留受限的尾部输出。项目指令、Skills 和 MCP 工具描述中的文字都不能扩大工具表或改变沙箱。`rill chat` 的授权作用于整个进程，但工具工厂和操作限制与 `rill model` 完全相同。
-- **历史工具请求不是当前授权。** 恢复会话时，模型能从历史看到过去的 `write`、`bash`、`skill` 或 MCP 调用，仍可能请求本轮没有启用的工具；`checkBatch` 按当前工具表阻止该批调用，配对拒绝结果，未知工具名在 `toolResults` 中记为 `unknown`，回合以失败结束。模型可能在收到拒绝前把错误权限说明写到 stdout，终端输出必须结合退出码、stderr JSON、工具行和实际文件判断。详见 [事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/003-historical-tool-permission.md)。
-- **结果必须可验证。** `write` 和 `edit` 在重命名临时文件前检查原文件是否被并发修改（编辑会比较原文，写入会比较 inode 和 `ctimeNs`），完成后回读校验；这不能锁住最后一个检查到 `rename` 之间的另一个进程，但能发现执行期间的并发替换。回合结束时只要存在 `blocked` 或 `error` 的工具结果，即使模型最后正常 `stop`，回合也按错误处理并返回非零退出码；MCP 工具不确定结果也直接让回合失败。
-- **可选参数保持可选。** Pi 的严格采样（strict sampling）会把 `read` 的 `offset`、`limit`、`bash` 的 `timeout` 和 `skill` 的 `resource` 等可选字段变成请求中必填且接受 `null` 的字段，与 Rill 对省略字段的校验不一致。Rill 在这些工具上设置 `constrainedSampling: false`，并保留本地严格校验；`packages/ai/test/model-fetch.ts` 检查发出请求的 `required` 列表，`packages/cli/test/chat-fetch.ts` 同样记录请求体，防止回归。详见 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/002-optional-tool-arguments.md)。
-- **公开接口不足时使用最小适配层。** 只有当公开 API 缺少必须保留的安全行为时，才在 Rill 中保留薄包装，并记录原因。比如 `packages/tools/src/files.ts` 中的 `queueRoot()` 用一个位于非目录下的虚拟路径作为 Pi 变更队列的键，防止 Pi 在解析队列键时跟随工作区里的用户软链接；实际 I/O 仍只使用 `withFile` 固定住的描述符。终端界面使用 `pi-tui` 和 `pi-coding-agent` 的公开导出（包括 `TuiAltScreen`、`AssistantMessageComponent`、`UserMessageComponent`、`ToolExecutionComponent` 与 `renderDiff`），不依赖 Pi 的交互模式源码；`tool-view.ts` 只为工具区块提供 Rill 的标题、脱敏和折叠规则。Skill 读取复用 Pi 的 frontmatter 解析，但目录遍历和校验由 Rill 自己完成。
-- **保存的任务只有一个 Durable 生命周期，文件证据由 Rill 验证。** 每个任务使用 `~/.rill/tasks/<ID>.sqlite` 中的一个 Durable `Harness`，根会话拥有版本化的 `rill.task`，attempt 证据放在 `rill.evidence` 文档中；不提交 Durable 模型请求。Durable 负责状态机、checkpoint、`Continue` 信号、等待、终态和 SQLite 事务；Rill 用整段写锁（Linux `flock`）保证单写者，用只读快照查看，并用 `.cancel` 标记传递取消。`write`/`edit` 通过 `WriteCallHooks` 在写临时文件前记录旧内容哈希和预期内容哈希，替换前检查取消与锁，回读后记录 `saved`；`ToolJournal` 在整批检查通过后记录工具调用和 MCP 指纹，并在工具结束后保存结果。`resume` 先等旧会话锁、清理临时文件并运行本次授权的检查，再读取一次文件证据，判定 `applied`、`not-applied` 或 `unknown`；证据同时用于会话修复和下一次 attempt（[事故 008](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/008-task-recovery.md)）。前台客户端等待新的 checkpoint 键或终态，而不是把 Durable 重新发布的旧休眠状态提前当成完成（[事故 009](https://github.com/carterwayneskhizeine/rill-agent/blob/265a3732307ae1bd759eaad3ecb64c3f76d80b5d/postmortem/009-durable-resume.md)）。任务数据库从不授予权限，attempt 使用本次命令行授权且不继承会话中保存的模型；模型文本不能完成任务，只有 `--expect` 文件比较和再次授权的 `--check` 命令都通过才为 `complete`。无法验证的效果保持 `unknown`，只有 `--accept-unknown` 才继续；`cancel` 是终态，Ctrl+C 只结束当前 attempt。详见[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)。
-- **版本号按日期发布。** `package.json` 使用 `YY.MMDD.N` 形式，例如 `26.1227.1`：两位年份、月日以及当天从 1 开始的发布序号。启动画面显示 `v` 前缀的该版本；当天首次发布用 1，同日再次发布递增，发布之间的提交或内部构建不修改版本号。
+- **Rill 拥有策略，Pi Durable 提供持久运行时。** Durable 负责对话记录的不可变历史、原生生成/工具/压缩任务、提交与结算、信号等待、文档事务、取消和重启检查（`Harness.inspect()`）。Rill 决定身份与系统提示词、模型与推理档位校验、本地密钥与优先级、项目指令和 Skill 信任、MCP 配置与白名单、工具集合与参数限制、整批检查、上下文预算阈值、压缩切点保护、哪些历史进入下一请求、终态与退出码、终端呈现，以及任务授权与独立文件验证。Rill 不启动 Pi CLI，也不读取 `~/.pi`。
+- **一个对话适配器服务所有入口。** `rill model`、`rill chat`、`rill task` 以及任务 worker 都通过 `conversation.ts` 运行同一套会话、模型、资源、MCP、工具和错误处理逻辑。`terminal.ts` 只格式化事件；`chat.ts` 维护终端状态；`task.ts` 只解析任务命令。这样修复权限、压缩或历史过滤时不会在客户端之间分叉。
+- **保存状态在共享数据库，权限只在内存。** 每次客户端请求把当前工作区路径、写入/命令授权、项目信任、MCP 配置、模型覆盖和密钥交给运行时。运行时把任务所需的模型选择写进证据，但把 `TaskGrants`、API 密钥和 MCP 配置放在内存 `launches` 中；重启或新的客户端必须重新授权。`runtime-server.ts` 启动时发现未完成的原生 `pi.*` 任务会中止它们，未回答的用户输入会被 `rill.context` 编辑排除，保存任务保留证据并等待新的 `Continue` 信号。
+- **单写者由运行时进程锁保证。** 一个 Linux 进程用 `~/.rill/runtime.lock` 上的 util-linux `/usr/bin/flock` 独占运行时，所有客户端通过 socket 使用同一个可写 Harness 和 SQLite 连接，客户端和任务不需要各自打开数据库或文件锁。客户端按需启动分离的运行时，`rill runtime` 可在前台查看启动错误，`rill runtime stop` 请求干净关闭；运行时关闭或连接中断时，客户端提示检查已保存状态。
+- **模型流由 Durable 驱动，Rill 在边界检查预算。** Durable 选择模型并保存消息；Rill 通过按 `sessionId` 索引的 `Active` 状态注入当前密钥、系统提示词、上下文限制和事件转发。请求前估算当前系统提示词、工具声明、历史和当前消息；本地估算超限时会配置一次强制压缩，并在压缩前后用同一投影报告 token。摘要请求无工具，其调用次数和用量记入本回合，并通过 `SummaryUsage` 文档在重新打开会话后恢复。Durable 的 `CompactionTask` 钩子拒绝切掉当前回合的压缩。
+- **工具先整批检查，再顺序执行。** 模型响应后，`GenerationTask.afterResponse` 检查工具调用 ID、重复调用、未启用工具、参数是否能通过 Rill 编译的 Schema、MCP 参数是否超过 16 KiB、是否达到 `RILL_MAX_CALLS`。任一失败会阻止整批；某个调用执行失败后同批剩余调用被 `beforeTool` 阻止。`defineTool` 以 `replay: "unsafe"` 注册实际工具，执行函数发出 `tool` 事件，调用任务日记钩子，并把结果作为配对的 `toolResult` 交给 Durable。MCP 调用丢失结果时标记未知并停止回合。
+- **文件与 Bash 权限由代码执行。** 工作区路径由 `openWorkspace()` 持有目录描述符，并在 `/proc/self/fd` 上逐段 `O_NOFOLLOW` 解析；`write`/`edit` 在原子替换前检查并发修改，回读校验；`bash` 只允许精确授权的命令，并在只读 Bubblewrap 中运行。保存任务的 `WriteCallHooks` 和 `ToolJournal` 在原有工具上记录意图、写入和调用结果，不改变普通回合的工具限制。
+- **历史投影在发送前清理。** [`historicalMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/session.ts#L35-L53) 把之前回合成功的 `skill` 结果替换为省略提示、把 `history` 结果替换为固定说明，并从因输出长度截断（`stopReason: "length"`）且含 `toolCall` 的助手消息中去掉未执行的调用片段；原始记录留在数据库中。当前回合仍保留完整工具结果。
+- **资源重新读取，信任不随会话保存。** 每回合按当前工作区和 `--trust-project` 重新加载 `AGENTS.md`/`CLAUDE.md` 与 Skills；只把 Skill 元数据放进提示词，`skill` 工具按需读取正文和附件。项目指令、Skill 目录、选中正文和显式 `RILL_SYSTEM_PROMPT` 只进入当前系统提示词和上下文预算，不写入历史消息。
+- **后台任务、工作线与主对话隔离。** 每个后台任务拥有独立 worker conversation；Durable 的 task ownership 把任务与源会话关联，`Workline` 父任务用原生 `allSettled` 等待子任务，`background: true` 使 worker 不受源回合取消影响。运行时最多两个后台 worker 同时执行，其余进入可取消的 `queued` 队列；`readOnly` 限制在所有 resume 中保持。结果收据是源会话中的被动条目，不触发模型调用；报告按当前 attempt 过滤，聊天用 `Displayed` 游标确认已显示通知，`task_status` 返回当前 16 个任务的状态。
+- **建议消息是独立的可选请求。** 正常结束且无失败工具的回合后，聊天可以用同一个模型再发一次仅含最近三轮用户和助手文本的无工具请求，有输入、输出和超时限制；结果只填入编辑器，不写入会话，用量单独统计。
+- **版本号按日期发布。** `package.json` 使用 `YY.MMDD.N` 形式，例如 `26.1227.1`；启动画面显示 `v` 前缀版本。
 
-## 当前尚未具备的能力
+## 当前状态与限制
 
-Phase 1 的六个步骤、Phase 2 的 1–4 步、终端布局与模型管理，以及 Phase 3 第一步（保存任务与恢复）已经完成，并分别通过 [Harness 验收](../engineering/harness-acceptance.md)、[Phase 2 第二步日志](../journal/phase-2-step-2.md)、[终端布局与模型管理日志](../journal/phase-2-terminal-and-identity.md)和 [Phase 3 第一步日志](../journal/phase-3-step-1.md)中记录的真实模型或脚本化验证；终端布局尚未在真实手机的 Termux 或 SSH 会话上手工测试，任务恢复只在本地 Linux 文件系统和进程死亡场景上验证，没有测试断电或共享文件系统。Phase 2 第五步的 Harness 效率仍在进行：当前提交带有由 `RILL_HISTORY=1` 显式启用的实验性 `history` 工具、更短的摘要指令和只用于摘要输入的旧 `read` 缩短；`history` 只在会话已有摘要时出现，默认关闭，不是完整的效率优化或默认检索策略。
+Phase 1 的六个步骤、Phase 2 的第 1–4 步、终端布局与模型管理，以及 Phase 3 的第一步（保存任务与恢复）、第二步（后台工作）和第三步（工作线与委派）已经完成并有脚本化或真实模型记录；详见 [Phase 3 第二步日志](../journal/phase-3-step-2.md) 和 [第三步日志](../journal/phase-3-step-3.md)。Phase 2 第五步的 Harness 效率仍在进行：当前有由 `RILL_HISTORY=1` 显式启用、且会话已有摘要时出现的实验性 `history` 工具，默认关闭。
 
-`rill model` 默认仍从一条新的 user 消息开始，不读取历史，也不保存会话；会话功能是可选的 JSONL 记录，包含上下文预算检查、Pi 摘要、压缩切点和恢复；原始记录保留在 JSONL 中，后续请求使用最新摘要与近期完整历史，摘要不是事实来源。`rill chat` 自动保存共享工作区会话并提供交互式终端，但不从会话恢复工具授权、项目信任、选中 Skill 或推理档位。`rill task` 只在启动它的命令行前台执行，使用 SQLite 数据库、Pi Durable 生命周期和文件证据在新进程恢复，但没有后台 worker、任务队列、工作线委派、外部编码代理适配器或定时跟进；这些属于 Phase 3 后续步骤。自动 Skill 学习、个人记忆、远程 MCP 服务器和其他客户端仍是后续计划，尚未实现。详见 [Phase 2 第三步日志](../journal/phase-2-step-3.md)、[Phase 2 第四步日志](../journal/phase-2-step-4.md)、[Phase 2 第五步日志](../journal/phase-2-step-5.md)、[终端布局与模型管理日志](../journal/phase-2-terminal-and-identity.md)、[Phase 3 第一步日志](../journal/phase-3-step-1.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)、[本地 MCP 工具](../walkthrough/mcp-tools.md) 和 [保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)。
+当前运行时的已知限制：
+
+- 保存会话和任务需要 Linux、Node 内置 SQLite 与 util-linux `/usr/bin/flock`；`rill chat` 还未在真实手机 Termux 或 SSH 会话中手工验证。后台工作依赖常驻运行时，SSH 清理分离进程或网络文件系统未验证。
+- 已验证的故障主要是进程退出和一次脚本化写入后崩溃；SQLite 使用 WAL 和默认同步级别，没有做断电或共享文件系统恢复测试。
+- 后台 task 的结果是最终报告和文件证据，不是实时进度流；进度只在聊天显示运行任务计数，`/tasks`、`rill task list --workline` 和 `task_status` 查看当前状态。后台任务不能用 `--check` 命令，只支持精确文件 `--expect` 检查。并发上限是运行时内存中的 2，不跨进程/重启共享；两个写 worker 仍可能覆盖同一文件。等待命令只等待请求时选中的任务，重启后需要逐个恢复并重新等待。
+- 文件验证观察的是读取时的字节，外部程序之后仍可修改文件。未知的 MCP 或 Bash 结果必须检查后再显式 `--accept-unknown` 继续；不能撤回已发给外部服务的请求。
+- 旧 JSONL 会话和旧任务数据库保留在原位置供只读查看；当前运行时不为它们自动迁移。
+
+自动 Skill 学习、个人记忆、外部编码代理适配器（Phase 3 第 4 步）、定时跟进（第 5 步）、额外客户端和远程 MCP 仍是后续计划，尚未实现。

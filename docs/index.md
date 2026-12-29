@@ -14,35 +14,38 @@ description: 从真实代码学习 Agentic AI Systems
 
 | 栏目 | 你会学到什么 |
 |---|---|
-| [快速开始](./getting-started.md) | 发送第一条独立模型请求，并完成一次带工作区工具的工具回合 |
-| [Agentic AI Systems](./learn/agent-harness.md) | 模型、Agent Loop 与 Harness 的区别 |
-| [系统架构](./architecture/overview.md) | 从命令入口到模型请求、工具执行和结果校验的模块分工 |
-| [源码导读](./walkthrough/model-request.md) | 沿着真实 TypeScript 代码读一次模型请求 |
-| [工具循环导读](./walkthrough/tool-loop.md) | 工具调用怎样被检查、执行、配对并送回模型 |
-| [工作区工具导读](./walkthrough/workspace-tools.md) | 文件读写、编辑和 Bash 检查的权限与隔离实现 |
-| [会话保存与恢复导读](./walkthrough/saved-sessions.md) | 会话目录、跨进程锁、完整性检查与历史重建 |
-| [上下文预算与压缩导读](./walkthrough/context-compaction.md) | 模型窗口预算、Pi 摘要、会话投影与压缩失败处理 |
-| [交互式终端导读](./walkthrough/interactive-chat.md) | `rill chat` 的共享回合入口、TUI 事件、会话绑定与终端清理 |
-| [建议消息导读](./walkthrough/suggestions.md) | 建议下一条消息的输入边界、超时取消、Tab 接受与独立用量 |
-| [项目指令与 Skills 导读](./walkthrough/project-instructions-and-skills.md) | 信任边界、`AGENTS.md` 加载、Skill 发现、渐进披露与会话历史过滤 |
-| [本地 MCP 工具导读](./walkthrough/mcp-tools.md) | 显式配置、协议发现、Schema 子集、`Outcome unknown` 与会话授权边界 |
-| [保存的任务与崩溃恢复导读](./walkthrough/saved-tasks.md) | `rill task` 的 Pi Durable 任务数据库、单写者锁、写入钩子、崩溃恢复、会话修复与取消 |
-| [工程实践](./engineering/testing.md) | 取消、错误处理、脚本化测试与测试边界 |
+| [快速开始](./getting-started.md) | 发送独立模型请求、会话、工作区工具、聊天、任务和后台派发 |
+| [Agentic AI Systems](./learn/agent-harness.md) | 模型、Agent Loop 与 Harness 的区别，以及 Rill 当前边界 |
+| [系统架构](./architecture/overview.md) | 从终端客户端、共享运行时到 Pi Durable、SQLite 和工具的模块分工 |
+| [一次模型请求如何完成](./walkthrough/model-request.md) | `rill model` 的内存路径与运行时路径、Durable 提交和模型流包装 |
+| [工具循环如何工作](./walkthrough/tool-loop.md) | Durable 任务调度、整批检查、`defineTool()` 包装与失败规则 |
+| [工作区工具与权限隔离](./walkthrough/workspace-tools.md) | 文件读写、编辑和 Bash 检查的权限与隔离实现 |
+| [会话保存与恢复](./walkthrough/saved-sessions.md) | 本地运行时、`runtime.sqlite`、对话打开、历史投影与旧 JSONL 归档 |
+| [上下文预算与压缩](./walkthrough/context-compaction.md) | 模型窗口预算、Durable 原生压缩、当前回合保护与摘要用量 |
+| [交互式终端 rill chat](./walkthrough/interactive-chat.md) | TUI 事件、`/status`、斜杠命令、`/tasks` 与终端清理 |
+| [建议消息如何生成](./walkthrough/suggestions.md) | 受限建议请求、超时取消、Tab 接受与独立用量 |
+| [项目指令与 Skills](./walkthrough/project-instructions-and-skills.md) | 信任边界、`AGENTS.md`、Skill 发现、渐进披露与历史过滤 |
+| [本地 MCP 工具](./walkthrough/mcp-tools.md) | 显式配置、协议发现、Schema 子集、`Outcome unknown` 与授权边界 |
+| [保存的任务与崩溃恢复](./walkthrough/saved-tasks.md) | `rill task` 的 Durable 生命周期、证据日记、崩溃恢复、取消与退出码 |
+| [后台任务、工作线与委派](./walkthrough/background-tasks.md) | `delegate`、`rill task dispatch`、独立 worker conversation、结果交付与 `/tasks` |
+| [工程实践](./engineering/testing.md) | 脚本化测试、真实启动器、tmux 与测试边界 |
 | [Harness 验收](./engineering/harness-acceptance.md) | Phase 1 的真实模型验收、脚本化回归与验证边界 |
-| [参考项目](./references/index.md) | Pi、Letta Code、OpenClaw、Hermes、MiniMax Code、Pi Durable、Orca 等，以及 Rill 实际借鉴的部分 |
-| [开发日志](./journal/phase-3-step-1.md) | Phase 1 第 1–6 步、Phase 2 各步骤、Phase 3 第一步的实现和验收记录 |
-| [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数与终端输出格式 |
+| [参考项目](./references/index.md) | Pi、Pi Durable、MiniMax Code、Orca、Batty 等，以及 Rill 实际借鉴的部分 |
+| [开发日志](./journal/phase-3-step-2.md) | Phase 1、Phase 2 和 Phase 3 各步骤的实现与验收记录 |
+| [API 参考](./api/model-adapter.md) | ModelAdapter、AgentTool、工具参数、事件与终端输出格式 |
 
 :::info 当前进度
-Phase 1 的六个步骤已经完成：独立终端可以完成单次模型请求、有界工具循环（默认提供 `echo`）、显式授权的工作区工具（`read`、`write`、`edit`、`bash`）、可保存和恢复的会话（`--new-session`、`--session`、`--list-sessions`）、按模型窗口计算的上下文预算与压缩（`RILL_CONTEXT_WINDOW`、摘要早期回合并保存压缩检查点），并通过真实模型、跨重启编码任务和失败恢复的 [Harness 验收](./engineering/harness-acceptance.md)。
+Phase 1 的六个步骤已经完成：独立终端可以完成单次模型请求、工具循环、显式授权的工作区工具、可保存和恢复的会话、上下文预算与压缩，并通过真实模型、跨重启编码任务和失败恢复的 [Harness 验收](./engineering/harness-acceptance.md)。
 
-Phase 2 的第 1–4 步已经完成：[`rill chat`](./walkthrough/interactive-chat.md) 提供 Linux 终端或 tmux 中的持续对话，自动按工作区保存会话，共享同一个回合入口；它支持启动时授予 `--allow-write` 和精确的 `--allow-bash` 命令、实时状态栏（工作区、git 分支、权限、模型与 Effort、上下文输入预算）、可选的[建议下一条消息](./walkthrough/suggestions.md)、可选的[项目指令与 Skills](./walkthrough/project-instructions-and-skills.md)（`--trust-project`、`RILL_SKILLS_DIRS`、`skill` 工具、`/skills`、`/skill`）以及[本地 MCP 工具](./walkthrough/mcp-tools.md)（`--mcp-config`、精确 `allowedTools`、`/mcp`）。终端布局与模型管理也已实现：两个客户端从同一份默认 Rill 身份和当前工作区提示词开始；聊天支持在窄终端中重排状态栏，用 `/login`、`/logout` 在 `~/.rill/auth.json` 管理供应商密钥，用 `/thinking` 或 `rill model --thinking` 选择模型支持的推理档位，用 `/model` 从已配置的模型中选择，用 `/status` 查看完整状态；消息中的可见思考与工具结果通过 Pi 组件分别显示，可点击或按 `Ctrl+O` 展开，`Page Up`/`Page Down` 滚动。每回合的模型和工具调用默认不设固定上限，只有设置 `RILL_MAX_CALLS` 时才限制。Phase 3 的第一步已经完成：[`rill task`](./walkthrough/saved-tasks.md) 可以创建、列出、查看、运行、恢复和取消保存的任务。每个任务保存在 `~/.rill/tasks/` 下独立的 SQLite 数据库中，由已发布的 Pi Durable 管理任务阶段、信号、等待和终态，Rill 用自己的 Linux `flock` 保证单写者，并继续负责命令行授权、写入与工具钩子、文件证据、会话修复和取消请求。一次尝试结束后，Rill 重新读取文件并运行检查，把结果连同 attempt 证据提交到 Durable；崩溃后的 `resume` 在等待会话锁并重新运行已授权检查之后判定 `applied`、`not-applied` 或 `unknown`，并在同一份证据上修复链接会话。任务由 Rill 自己的检查（`--expect` 与再次授权的 `--check` 命令）决定是否完成，模型文本不参与判定；任务只在启动它的命令行前台执行，恢复使用本次命令行重新授予的权限和模型。两个客户端的系统提示词也改为更简短的身份介绍：一般问候只报名字和几项帮助，模型、供应商、运行时与 Orca 只在被明确询问或真实工具提供访问时提及。测试已迁移到各 package 的 `test/` 目录。
+Phase 2 的第 1–4 步、终端布局与模型管理已经完成：[`rill chat`](./walkthrough/interactive-chat.md) 提供 Linux 终端或 tmux 中的持续对话，按工作区自动保存会话；支持启动时授予 `--allow-write` 和精确 `--allow-bash`、实时状态栏、`/status`、可选的[建议下一条消息](./walkthrough/suggestions.md)、可选的[项目指令与 Skills](./walkthrough/project-instructions-and-skills.md)（`--trust-project`、`RILL_SKILLS_DIRS`、`skill` 工具、`/skills`、`/skill`）、[本地 MCP 工具](./walkthrough/mcp-tools.md)（`--mcp-config`、精确 `allowedTools`、`/mcp`）、本地密钥 `~/.rill/auth.json` 与 `/login`、`/logout`、`/thinking`、`/model`，以及可见思考和工具区块显示。Phase 2 第五步 Harness 效率仍在进行，实验性 `history` 默认关闭（`RILL_HISTORY=1` 且会话已有摘要时启用）。
 
-尚未实现的部分保持不变：Phase 2 第五步 Harness 效率仍在进行，实验性 `history` 默认关闭（`RILL_HISTORY=1` 且会话已有摘要时才启用）；后台 worker、工作线与委派、外部编码代理、定时跟进、个人记忆和其他客户端仍是后续计划。
+Phase 3 的第 1–3 步已经完成。当前使用一个常驻的本地运行时和共享的 Pi Durable `Harness`，通过 Unix socket 为 `rill model` 保存会话、`rill chat`、[`rill task`](./walkthrough/saved-tasks.md) 和后台 worker 服务；对话、任务、提交、文档和证据都保存在 `~/.rill/runtime.sqlite`。`rill model` 不带会话参数时在客户端内存中使用同一套对话适配器，不留下记录。保存任务由 Durable 管理 `rill.task`、`Continue` 信号和原生模型运行，Rill 用内存 launch 保存当前授权，用 `write`/编辑效果、Bash/MCP 意图和指纹、文件检查和重新授权的命令决定 `passed`、`failed`、`unverified`、`unknown` 或 `cancelled`；崩溃后 `resume` 重新验证文件，不重复已完成写入。后台工作通过保存对话里的 `delegate` 工具或 `rill task dispatch` 创建独立 worker conversation，结果在提交 outcome 的同一事务中写成源会话的被动 `rill.task-result` 条目，不触发额外模型请求；聊天显示运行任务数并通过 `/tasks` 查看、取消或恢复。第三步加入工作线：同回合可委派多个独立目标，`workline` 把它们归到一个 Durable 后台父任务下；运行时最多两个后台 worker 同时执行，其余显示 `queued`，`readOnly` 任务恢复时仍只读；报告按当前任务/attempt 匹配，取消时清空旧回答，聊天用 `Displayed` 游标确认已显示通知；模型可用 `task_status` 查最近 16 个任务状态，CLI 支持 `rill task list --workline` 和 `rill task wait`。旧 JSONL 会话和旧按任务数据库只作为归档保留，不自动迁移。详细实现见[Phase 3 第二步日志](./journal/phase-3-step-2.md) 和 [第三步日志](./journal/phase-3-step-3.md)。
 
-模型访问、Agent Loop、工具、token 估算、摘要生成、会话存储、MCP 协议和保存任务的生命周期使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`、`@earendil-works/pi-tui`、`@earendil-works/pi-durable` 和 `@earendil-works/chord` 的 npm 公开接口；Rill 自己保留默认身份与系统提示词组装、本地密钥文件和密钥优先级、推理档位校验、整批检查、权限边界、MCP 配置与信任、可选的回合调用上限、失败判定、预算与压缩策略、终端渲染与状态摘要、会话目录与跨进程锁，以及任务命令、输入校验、request ID 去重、单写者 `flock`、写入和 MCP 证据、文件比较与会话修复、取消请求和退出码。跨进程会话锁使用 `proper-lockfile`，任务数据库使用 Linux `flock`。
-
-`rill model` 默认调用仍然既不读取历史，也不保存会话；只有传入 `--new-session` 或 `--session ID` 才会保存会话并在后续回合恢复历史或执行压缩。`rill chat` 会自动保存会话，但它和 `rill model` 一样不会从会话恢复之前的系统指令、项目指令、选中 Skill 或工具授权；这些都在每个回合按当前文件和当前参数重新加载。`rill task` 也从不把保存的任务当成授权，链接的会话只提供对话历史。
+尚未实现的部分：外部编码代理适配器（Phase 3 第 4 步）、定时跟进（第 5 步）、个人记忆、自动 Skill 学习、远程 MCP、其他客户端，以及持续进度流和跨会话协调器。它们在路线中仍是后续步骤。
 :::
 
-手册对应的源码版本：[`265a373`](https://github.com/carterwayneskhizeine/rill-agent/tree/265a3732307ae1bd759eaad3ecb64c3f76d80b5d)。在这个提交上，Linux、Node 26.15.1 环境运行 `npm run typecheck` 通过，`npm test` 的 171 个测试全部通过（0 失败，0 跳过，含 tmux 伪终端、Bubblewrap 沙箱、本地密钥存储、任务数据库与崩溃恢复和 MCP 真实 stdio 进程测试）。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。
+模型访问、Agent Loop 调度、工具、token 估算、会话/任务/文档事务、MCP 协议和终端组件使用 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`、`@earendil-works/pi-tui`、`@earendil-works/pi-durable` 和 `@earendil-works/chord` 的 npm 公开接口。Rill 自己保留默认身份与系统提示词组装、本地密钥和密钥优先级、推理档位校验、整批工具检查、权限边界、MCP 配置与信任、可选的调用上限、失败判定、预算与压缩策略、终端渲染与状态摘要、本地运行时进程锁与 socket、任务准入与 worker 结果交付、写入/Bash/MCP 证据、文件比较与恢复判定，以及取消和退出码。
+
+`rill model` 默认调用既不读取历史也不保存会话；只有 `--new-session` 或 `--session ID` 才保存并通过共享运行时恢复历史或压缩。`rill chat` 自动保存会话，但和 `rill model` 一样不会从保存对话恢复系统指令、项目指令、选中 Skill、工具授权、MCP 授权或推理档位；这些都在每个回合按当前文件和当前参数重新加载。`rill task` 也从不把保存的任务当成授权。
+
+手册对应的源码版本：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。源码提交记录的离线验证为 `npm run typecheck` 通过，`npm test` 的 122 个测试通过（0 失败，0 跳过，含 tmux 伪终端、Bubblewrap 沙箱、本地密钥存储、保存任务、后台 worker、工作线、并发队列、恢复和 MCP 真实 stdio 进程测试）；本次文档更新运行了文档仓库的 typecheck 和生产构建。工程设计以 [rill-agent](https://github.com/carterwayneskhizeine/rill-agent) 仓库为准。

@@ -17,6 +17,7 @@ const sidebars: SidebarsConfig = {
       'walkthrough/project-instructions-and-skills',
       'walkthrough/mcp-tools',
       'walkthrough/saved-tasks',
+      'walkthrough/background-tasks',
     ]},
     {type: 'category', label: '工程实践', items: ['engineering/testing', 'engineering/harness-acceptance']},
     {type: 'category', label: '参考项目', items: ['references/index', 'references/pi-ecosystem', 'references/earendil-works', 'references/minimax-code']},
@@ -34,6 +35,8 @@ const sidebars: SidebarsConfig = {
       'journal/phase-2-step-5',
       'journal/phase-2-terminal-and-identity',
       'journal/phase-3-step-1',
+      'journal/phase-3-step-2',
+      'journal/phase-3-step-3',
     ]},
     {type: 'category', label: 'API 参考', items: [
       'api/model-adapter',

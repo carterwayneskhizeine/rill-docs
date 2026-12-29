@@ -27,7 +27,7 @@ npm scope 里也包含与 Pi 无关的项目，包括 Elanor UI 组件和设计�
 | `@earendil-works/pi-schema` | [`packages/schema`](https://github.com/earendil-works/pi/tree/main/packages/schema) | 不使用 eval 的 JSON Schema 校验：支持 2020-12 和 draft 7，编译为普通闭包。 |
 | `@earendil-works/pi-mcp` | [`packages/mcp`](https://github.com/earendil-works/pi/tree/main/packages/mcp) | 供 Pi 和其他应用使用的独立 Model Context Protocol 客户端。Rill 用它实现[本地 stdio MCP 工具](../walkthrough/mcp-tools.md)。 |
 | `@earendil-works/pi-telemetry` | [`packages/telemetry`](https://github.com/earendil-works/pi/tree/main/packages/telemetry) | 供应商中立的遥测协议和类型化 Schema 工具。 |
-| `@earendil-works/pi-durable` | [`packages/durable`](https://github.com/earendil-works/pi/tree/main/packages/durable) | Pi 的持久化对话、任务和文档运行时。Rill 用它管理每个保存任务的 `rill.task` 生命周期、证据文档和 SQLite 事务。 |
+| `@earendil-works/pi-durable` | [`packages/durable`](https://github.com/earendil-works/pi/tree/main/packages/durable) | Pi 的持久化对话、任务和文档运行时。Rill 用它运行保存对话、原生生成/工具/压缩任务、后台 worker、保存任务、证据文档和共享 SQLite 事务。 |
 | `@earendil-works/pi-env` | [`packages/env`](https://github.com/earendil-works/pi/tree/main/packages/env) | Pi Durable 的远程执行环境：通过 SSH 部署的小型守护进程及其执行客户端。 |
 | `@earendil-works/pi-codemode` | [`packages/codemode`](https://github.com/earendil-works/pi/tree/main/packages/codemode) | 沙箱化 JavaScript 执行，唯一能力是调用注入的工具。 |
 | `@earendil-works/chord` | [`packages/chord`](https://github.com/earendil-works/pi/tree/main/packages/chord) | 跨进程的应用对象运行时：契约、文档、存储、链接、热重载插件以及 HTTP、Web 和终端客户端。Rill 通过它的 `context` 入口提供 Pi Durable 使用的显式上下文。 |

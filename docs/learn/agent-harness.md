@@ -2,51 +2,55 @@
 title: 什么是 Agent Harness
 ---
 
+源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+
 ## 从模型到 Agent
 
-模型是根据输入预测输出的能力。Agent Harness 则是运行模型的程序：它决定如何组织请求、处理输出、执行工具、保存状态，以及什么时候继续或停止。
+模型是根据输入预测输出的能力。Agent Harness 则是运行模型的程序：它决定如何组织请求、处理输出、执行工具、保存状态，以及什么时候继续、停止或等待用户重新授权。
 
-一次模型调用不是完整 Agent。当模型请求调用工具时，Harness 必须校验参数、决定是否允许执行、把结果与调用 ID 配对后送回模型，并判断还要不要继续下一轮。下面这个循环是 Rill 的工具循环；Phase 2 的交互终端、共享工作区授权、项目指令与 Skills、本地 MCP 工具、模型密钥与思考档位继续使用同一个循环；第五步进行中的实验性 `history` 工具也只是该循环里的可选工具：
+一次模型调用不是完整 Agent。当模型请求调用工具时，Harness 必须校验参数、决定是否允许执行、把结果与调用 ID 配对后送回模型，并判断要不要继续下一轮。Rill 当前把“调度和持久化”交给 Pi Durable，自己保留权限、资源、预算、证据和终端策略：
 
 ```mermaid
 flowchart TD
-    A["用户输入"] --> B["组装消息与可用工具"]
-    B --> C["请求模型"]
-    C --> D{"模型输出"}
-    D -->|"文本回复"| E["结束"]
-    D -->|"工具调用"| F["整批校验 ID、参数与权限"]
-    F -->|"通过"| G["顺序执行工具"]
-    F -->|"拒绝或格式错误"| H["生成配对的错误结果或结束回合"]
-    G --> I["将 toolResult 配对写回消息"]
-    H --> I
-    I --> C
+    U["用户输入（命令行 / 聊天 / 任务命令）"] --> RT["本地运行时或内存 Harness"]
+    RT --> C["conversation.ts：授权、模型、资源、MCP、工具表"]
+    C --> D["Pi Durable：提交、生成、工具、压缩任务"]
+    D --> M["模型供应商"]
+    M -->|"文本回复"| E["提交结果，事件送回客户端"]
+    M -->|"工具调用"| B["Rill 钩子：整批检查 ID、参数、权限、重复、上限"]
+    B -->|"通过"| T["顺序执行工具并记录证据"]
+    B -->|"拒绝或格式错误"| H["阻止整批，生成配对错误结果"]
+    T --> P["配对 toolResult 并保存"]
+    H --> P
+    P --> M
 ```
 
 当前 Rill 的实现有几个明确边界：
 
-- 每次命令行调用只运行一个回合。`rill model` 默认不读取历史，也不保存会话；传入 `--new-session` 或 `--session ID` 时，Rill 把同一会话的 JSONL 记录放在 `~/.rill/sessions`（可用 `RILL_SESSION_DIR` 指定），并在下一回合恢复其中的历史。`rill chat` 在同一个终端里连续运行回合，自动按工作区保存和恢复会话；两个客户端都通过共享的 `executeTurn()` 进入同一套回合和会话规则。
-- 每个系统提示词先写入 Rill 的固定身份和当前模型 ID；设置 `RILL_SYSTEM_PROMPT` 时作为 `Additional instructions:` 追加，传入工作区时写明真实路径和只读/读写权限，传入 `--trust-project` 时把工作区的 `AGENTS.md`（缺失时 `CLAUDE.md`）放入提示词；发现 Skills 时加入名称、描述和来源的目录，用户选中或模型调用 `skill` 时才加载有界正文。因此没有附加说明和资源时系统内容也不是空字符串。恢复会话不会复用旧系统提示词、旧项目指令或旧 Skill 正文，之前回合的 `skill` 工具结果在模型投影中只保留省略提示。
-- 可用工具默认只有 `echo`；工作区工具需要显式授权，Skill 被发现时增加 `skill` 工具，启动时传 `--mcp-config FILE` 才连接本地 MCP 服务器并把允许的工具加入本轮。`rill chat` 的工作区授权来自启动参数，作用于整个进程，恢复会话时不会恢复之前回合的工具授权或 MCP 授权。
-- Rill 使用 `@earendil-works/pi-agent-core` 的公开 `runAgentLoop` 负责流式消息与工具调度，但整批参数校验、工具启用范围、可选调用上限和失败判定仍由 Rill 的 `runTurn` 决定；`runTurn` 把文本、思考、工具状态与参数/输出/diff、用量和压缩进度作为统一事件交给两个客户端。共享入口 `executeTurn()` 还负责加载项目资源、连接本轮 MCP 并发出 `mcp`、`start`、`finish`、`rejected` 事件。
-- 文件与 Bash 工具来自 `@earendil-works/pi-coding-agent` 的工具工厂；Rill 通过 operations 注入目录描述符检查、原子写入、精确匹配和 Bubblewrap 沙箱。项目指令和 Skill 文件由 `resources.ts` 使用固定根描述符和逐段 `O_NOFOLLOW` 读取，拒绝链接、硬链接和非普通文件。MCP 协议和进程生命周期来自 `@earendil-works/pi-mcp`，Rill 只暴露显式 `allowedTools` 并限制发现、Schema、参数、输出和超时。交互终端使用 `@earendil-works/pi-tui` 的公开组件渲染，不启动 Pi CLI。
-- 模型请求前会检查所选模型的上下文预算；保存的会话超限时，Rill 可以用 Pi 的摘要能力压缩更早的回合，保持当前回合完整，并在压缩结果仍放不下或摘要失败时停止。当前项目指令、Skill 目录、选中 Skill 正文和 MCP 工具声明都计入预算；旧 Skill 正文不进入摘要请求。交互终端的页脚和 `/status` 使用同一个预算和估算函数显示剩余比例，页脚显示输入预算百分比，`/status` 分开列出窗口和输入预算。
-- 模型请求和工具执行默认不设固定次数上限；只有显式设置正整数 `RILL_MAX_CALLS` 时才限制整回合模型请求数与调用 ID 总数，非法值会在联系模型前报错。没有进度却重复调用仍会被拒绝。压缩摘要调用也计入本回合的模型请求次数和 token 用量；实验性 `history` 工具自己的 4 次限制独立于回合上限。
-- 工具失败或参数不合法时，回合最终不算成功，即使模型回复声称成功。MCP 调用在超时、断线、取消或协议错误后可能已经产生副作用，Rill 返回 `Outcome unknown`、结束回合并且不自动重试；恢复会话也不会重放旧调用。
-- 历史记录中出现过的工具调用不代表当前授权；模型可以请求本轮没有启用的工具，Rill 会按当前工具表拒绝并返回配对的拒绝结果。模型可能在拒绝前把错误说法流式写到 stdout，最终应以退出码、stderr JSON、工具行和实际文件为准。
-- 正常结束的回合之后，交互终端可以再用同一个模型发一次受限的“建议下一条消息”请求：只读近期用户和助手文本，不带工具、系统提示、项目指令或 Skill 正文，结果只填入编辑器，不自动发送也不保存。它不属于回合循环，失败或超时会静默忽略。
-- Phase 1 的 [Harness 验收](../engineering/harness-acceptance.md)已经完成，覆盖模型切换、跨重启编码任务、上下文压缩和失败恢复；Phase 2 的交互终端与建议、项目指令与 Skills、本地 MCP 工具已经完成，见 [第三步日志](../journal/phase-2-step-3.md) 和 [第四步日志](../journal/phase-2-step-4.md)；终端布局、模型密钥管理、思考档位和身份提示词见 [终端布局与模型管理日志](../journal/phase-2-terminal-and-identity.md)。Phase 3 第一步的 [前台保存任务](../walkthrough/saved-tasks.md) 使用 Pi Durable 管理生命周期、用 Linux `flock` 保证单写者，并在崩溃后重新读取文件证据恢复，见 [Phase 3 第一步日志](../journal/phase-3-step-1.md)。第五步的 Harness 效率仍在进行，当前包含需 `RILL_HISTORY=1` 且已有摘要才启用的实验性 `history` 工具和发布任务比较，见 [第五步日志](../journal/phase-2-step-5.md)；个人记忆、后台任务和其他客户端还没有完成。
+- **一个本地运行时，多个客户端。** 保存对话、`rill chat`、`rill task` 和后台 worker 通过 `~/.rill/runtime.sock` 使用同一个常驻 Linux 进程和一个可写 Pi Durable `Harness`，数据库是 `~/.rill/runtime.sqlite`。不带会话参数的 `rill model` 在客户端内存里用同一个对话适配器运行，不保存记录。见[会话保存与恢复](../walkthrough/saved-sessions.md)。
+- **模型循环由 Durable 调度。** Durable 负责原生生成、工具、压缩任务，顺序派发工具、配对结果、保存消息和提交、处理等待与取消。Rill 在每回合安装临时 extension，用 `GenerationTask`、`ToolTask`、`CompactionTask` 钩子施加整批检查、调用上限、失败停止、当前回合压缩保护和事件；工具通过 `defineTool()` 注册为 `replay: "unsafe"`。见[工具循环如何工作](../walkthrough/tool-loop.md)。
+- **Rill 拥有提示词、资源和权限。** 每个系统提示词先写入固定身份、简短介绍规则和仅被询问时的当前模型 ID；非空 `RILL_SYSTEM_PROMPT` 作为 `Additional instructions:`；工作区时写明真实路径与读写权限；`--trust-project` 时读取 `AGENTS.md`（或 `CLAUDE.md`）和 Skill 目录；Skill 正文按需加载或由用户选中。项目指令和 Skill 不能授予工具权限。历史投影中之前回合成功的 `skill` 结果只保留省略提示，输出长度截断的未执行 `toolCall` 片段被移除。
+- **工具按当前授权组合。** 默认只有 `echo`；工作区工具需要显式授权；发现 Skill 时加入 `skill`；实验性 `history` 需要 `RILL_HISTORY=1` 且会话已有摘要；`--mcp-config` 才连接本地 MCP 服务器；保存对话回合加入 `delegate` 以启动后台任务，会话曾创建任务后还加入 `task_status` 读取当前进度。历史中出现的工具调用不构成当前授权。
+- **文件和命令由代码隔离。** `read`、`write`、`edit`、`bash` 来自 Pi coding-agent 工厂，但 Rill 通过目录描述符逐段 `O_NOFOLLOW` 解析路径、原子替换和并发修改检查、唯一字面匹配以及只读 Bubblewrap 沙箱执行。MCP 协议来自 Pi MCP，但 Rill 只允许显式 `allowedTools` 并限制 Schema、参数、输出和超时。见[工作区工具与权限隔离](../walkthrough/workspace-tools.md) 和[本地 MCP 工具](../walkthrough/mcp-tools.md)。
+- **上下文预算在每次请求前检查。** Rill 用模型窗口、`RILL_CONTEXT_WINDOW`、系统提示词、工具声明、历史和当前回合估算输入；超限时由 Durable 做原生压缩，Rill 保护当前回合、用同一投影报告压缩前后估算，并让 `SummaryUsage` 在重开会话后恢复摘要调用统计。摘要请求无工具，不包含当前项目指令、选中 Skill 正文或旧 Skill 结果。见[上下文预算与压缩](../walkthrough/context-compaction.md)。
+- **调用上限可选。** 默认没有固定模型或工具调用次数上限；设置正整数 `RILL_MAX_CALLS` 才限制整回合模型请求数与请求的工具数，摘要也计入。实验性 `history` 工具自身每次工具实例最多 4 次调用。没有进展却重复相同请求仍会被拒绝。
+- **失败和未知不能伪装成成功。** 工具失败、整批拒绝、截断或非法工具请求会使回合失败，即使模型随后声称成功。MCP 超时、断线、取消、协议错误或丢失回复返回 `Outcome unknown`，回合停止且不自动重试。模型请求里的供应商错误被替换为固定消息，去掉原始响应正文和凭据。
+- **保存任务有独立证据。** `rill task` 保存目标、工作区、检查条件、模型选择和 attempt 证据；写入在临时文件前记录意图，Bash/MCP 在派发前记录意图与指纹，崩溃或重启后由新进程读取实际文件并重新运行授权检查，判定 `applied`、`not-applied` 或 `unknown`。模型文本不决定任务完成。见[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)。
+- **后台 worker 与工作线。** `delegate` 或 `rill task dispatch` 在一个事务里创建任务、独立 worker conversation、证据和被动准入收据；同一回合可以发起多个调用，相关任务可用命名 `workline` 归属一个 Durable 后台父任务。worker 从空历史开始，只获得任务提示词和当前授权工具；`readOnly` 任务在恢复时仍保持只读；运行时最多两个后台 worker 同时执行，其余进入可取消的 `queued` 队列。结果在提交 attempt outcome 的同一事务中写成源会话的被动 `rill.task-result` 条目，按当前任务/attempt 匹配，聊天用 `Displayed` 游标确认显示；`task_status` 查询最近任务状态，旧状态快照在后续投影中省略。见[后台任务、工作线与委派](../walkthrough/background-tasks.md)。
+- **建议消息是独立可选请求。** 正常结束且没有失败工具的回合后，聊天用同一个模型再发一次仅含最近三轮用户和助手文本的无工具请求，有输入、输出和超时限制；结果只填入编辑器，不写入会话，用量单独统计。
+- **权限和密钥只属于本次 launch。** 保存对话记录模型选择和消息，不保存工作区授权、具体 Bash 命令、项目信任、选中 Skill、MCP 授权或密钥。重启运行时或新客户端必须重新提供授权；启动恢复会中止失去当前 launch 的原生运行。
+- **旧记录只读保留。** 旧 JSONL 会话和旧按任务 `.jsonl`/`.sqlite` 不自动迁移，当前客户端拒绝旧 UUID 会话并提示归档，新任务保留旧 request ID 避免冲突。
 
 ## 常见概念
 
-- **Model Adapter**：屏蔽不同模型供应商 API 差异。Rill 的 `ModelAdapter` 负责列出模型、校验并绑定所选供应商的本地或环境密钥与推理档位，再返回调用 `@earendil-works/pi-ai` 的流式函数。
-- **Agent Loop**：决定何时再发起模型请求、何时执行工具、何时退出。Rill 把本轮消息、工具和模型流交给 `@earendil-works/pi-agent-core` 的 `runAgentLoop`，同时在自己的 `runTurn` 中施加整批检查、可选调用限制和取消策略。
-- **Tool**：模型可以请求执行的能力。每个工具有 JSON Schema 参数、权限条件和执行函数。Rill 的 `echo` 工具在代码里定义，`read`、`write`、`edit`、`bash` 由 Pi coding-agent 工厂生成后由 Rill 收紧参数和 operations。Rill 先检查整批调用，再按顺序执行。
-- **Tool Call 与 Tool Result 配对**：模型返回的每个 `toolCall` 都有 `id`；执行结果必须以相同的 `toolCallId` 写回下一条消息，否则下一轮请求不完整。
-- **Turn**：一次用户请求驱动的完整工作单元，从发出提示词开始，到模型给出最终回答或回合被停止为止。
-- **Session**：保存同一会话的消息及状态。Rill 使用 `@earendil-works/pi-coding-agent` 的公开 `SessionManager` 发现、写入和重建会话，文件是私有的 JSONL；Rill 自己决定存储目录、跨进程锁、完整性检查以及哪些历史进入下一次请求。
-- **Context Engineering**：选择给模型哪些消息、指令和工具描述，并确保它们放得进所选模型的窗口。Rill 每次请求发送当前系统指令（含 Rill 身份、模型 ID，可能含附加说明、工作区说明、项目指令、Skill 目录和选中的 Skill 正文）、当前用户消息、当前工具声明（工作区、`skill` 和 MCP），以及本轮产生的工具调用与结果。恢复会话时，保存的历史插在当前系统消息与本轮用户消息之间，旧 Skill 结果只留省略提示；历史加上当前回合超过输入预算时，Rill 用摘要替换更早的完整回合，保留近期历史和当前回合。之前的工具调用 ID 不参与本回合的预算和拒绝检查。
-- **Project Instructions 与 Skill**：项目指令是工作区根目录的持久规则，Skill 是按需加载的可复用流程包。Rill 只有在 `--trust-project` 时才读取工作区 `.agents/skills` 和 `AGENTS.md`，另外发现 `RILL_SKILLS_DIRS` 与 `~/.agents/skills` 的 Skills，但只把目录元数据放进提示词；正文和附件由 `skill` 工具按回合有界读取，不能授予权限。详见 [项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)。
-- **MCP**：Model Context Protocol 让模型通过外部服务器访问工具。Rill 只支持显式配置的单个本地 stdio 服务器，每个回合启动进程、按 `allowedTools` 过滤工具并在回合后关闭；服务器是工作区沙箱之外的受信任进程，配置、Schema、参数、输出和超时都由 Rill 收紧。详见 [本地 MCP 工具](../walkthrough/mcp-tools.md)。
-- **Durability**：进程中断后能否恢复工作，避免重复执行有副作用的操作。Rill 保存已经记录结果的会话，包括失败或取消回合中已经成功执行的工具调用与配对结果；恢复时不会重放这些调用，但也不保证文件仍保持当时的状态。遇到没有回合结果记录的未完成回合时 Rill 会拒绝继续，因为其中的工具可能已经改变工作区。MCP 结果未知时也不会自动重试，必须先检查副作用。
+- **Model Adapter**：屏蔽供应商 API 差异。Rill 的 `ModelAdapter` 负责客户端模型目录、能力、密钥和独立建议请求；主回合由 `conversation.ts` 通过 Pi AI 的 `streamSimple` 包装和 Durable 运行。
+- **Agent Loop**：决定何时再请求模型、执行工具、压缩或退出。当前由 Pi Durable 的原生任务调度实现，Rill 用每回合 extension 钩子和工具包装施加策略。
+- **Tool**：模型可请求的能力。每个工具有 JSON Schema 参数、权限条件和执行函数。Rill 包装后以 Durable `defineTool()` 注册，模型返回的每个 `toolCall` 由 Durable 调度并配对 `toolCallId`。
+- **Turn**：从用户提示词开始到模型给出最终回答、失败或取消的完整工作单元。保存回合是一次带 request ID 的 Durable `input` 提交；普通未保存 `rill model` 是一次内存提交。
+- **Conversation**：Durable 中的持久记录，包含不可变条目、`Location`、配置、用量和摘要。归档的 JSONL 会话文件由旧 ID 提示和文本查看，不进入当前运行时。
+- **Context Engineering**：选择给模型的消息、指令和工具描述并保证放得进窗口。Rill 每次请求发送当前系统提示词、清理过的历史和本轮消息；恢复历史中的旧 `skill`/`history` 结果只留省略提示，截断工具片段被移除。
+- **Project Instructions 与 Skill**：工作区根目录规则和按需加载的流程包。需要 `--trust-project` 才加载项目文件和项目 Skills，目录元数据进入提示词，正文由 `skill` 工具按回合读取，不能授权。详见[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)。
+- **MCP**：Model Context Protocol 的外部工具。Rill 只支持显式配置的单个本地 stdio 服务器，每回合启动进程、按 `allowedTools` 过滤并在回合后关闭；服务器是沙箱外的受信任进程。详见[本地 MCP 工具](../walkthrough/mcp-tools.md)。
+- **Durability**：进程中断后能否恢复、避免重复副作用。Rill 让 Durable 保存已提交消息和工具结果，重启时中止没有新 launch 的原生运行；保存任务额外记录意图与文件证据，未知效果需要检查后显式接受。已经记录的结果不会自动重放，但保存成功也不保证文件事后不被其他程序修改。
 
-继续阅读：[当前架构](../architecture/overview.md)、[Phase 1 Harness 验收](../engineering/harness-acceptance.md)、[工具循环导读](../walkthrough/tool-loop.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md) 和 [本地 MCP 工具](../walkthrough/mcp-tools.md)。
+继续阅读：[当前架构](../architecture/overview.md)、[工具循环导读](../walkthrough/tool-loop.md)、[会话保存与恢复](../walkthrough/saved-sessions.md)、[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)、[后台任务、工作线与委派](../walkthrough/background-tasks.md) 和[如何验证当前实现](../engineering/testing.md)。

@@ -2,9 +2,9 @@
 title: Pi Roam 与 Rill 的接入边界
 ---
 
-源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
+源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
 
-Pi Roam 是 [earendil-works/pi](https://github.com/earendil-works/pi/tree/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/apps/roam) 里的自托管个人助手应用，npm 包为 `@earendil-works/pi-roam`。Rill 将它作为 Midi Rill 的产品宿主：Roam 负责 Web 界面、服务端、会话 worker、Chord 传输、插件和原生模型/Secret 管理；Rill 负责启动器、自己的私有 profile、经审计的发现策略补丁，以及一个 Rill 插件。本页记录阅读到的版本、实际使用的公开接口和两者边界，不复制完整的工程规格。操作说明见[交互式 Midi Rill](../walkthrough/midi-rill.md)，原项目调研笔记在 [rill-agent/docs/reference/pi-roam](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605/docs/reference/pi-roam)。
+Pi Roam 是 [earendil-works/pi](https://github.com/earendil-works/pi/tree/d5c6ac060b2949b62a0ff274da7e27fb10ed0cbb/apps/roam) 里的自托管个人助手应用，npm 包为 `@earendil-works/pi-roam`。Rill 将它作为 Midi Rill 的产品宿主：Roam 负责 Web 界面、服务端、会话 worker、Chord 传输、插件和原生模型/Secret 管理；Rill 负责启动器、自己的私有 profile、经审计的发现策略补丁，以及一个 Rill 插件。本页记录阅读到的版本、实际使用的公开接口和两者边界，不复制完整的工程规格。操作说明见[交互式 Midi Rill](../walkthrough/midi-rill.md)，原项目调研笔记在 [rill-agent/docs/reference/pi-roam](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe/docs/reference/pi-roam)。
 
 ## 阅读版本与来源
 
@@ -17,7 +17,7 @@ Pi Roam 是 [earendil-works/pi](https://github.com/earendil-works/pi/tree/d5c6ac
 | 身份扩展参考 [Ultimate](https://github.com/HazAT/ultimate/tree/389b531d5b59ebe3cba911c169be2e90cc767cc9) | `389b531`；只阅读，没有作为依赖 |
 | Roam 插件与扩展 | [Coordinator](https://github.com/badlogic/pi-roam-coordinator)、[Automation](https://github.com/badlogic/pi-roam-automation)、[Browser](https://github.com/badlogic/pi-roam-browser)、[Computer Use](https://github.com/badlogic/pi-roam-computer-use)、[Projects](https://github.com/benvinegar/pi-roam-projects)、[Approvals](https://github.com/badlogic/pi-roam-approvals)、[Gondolin](https://github.com/badlogic/pi-roam-gondolin) 均为源码阅读清单，未随 Rill 安装 |
 
-Roam 官方站点把当前版本标为 alpha。Rill 的具体接入始终以 [patches/pi-roam/1.12.0](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/patches/pi-roam/1.12.0/README.md) 锁定的 1.12.0 为准，并保留升级前重新评审补丁的步骤。
+Roam 官方站点把当前版本标为 alpha。Rill 的具体接入始终以 [patches/pi-roam/1.12.0](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/patches/pi-roam/1.12.0/README.md) 锁定的 1.12.0 为准，并保留升级前重新评审补丁的步骤。
 
 ## Roam 提供的机制
 
@@ -35,9 +35,11 @@ Roam 官方站点把当前版本标为 alpha。Rill 的具体接入始终以 [pa
 
 | Rill 代码 | 职责 | 与 Roam 的边界 |
 |---|---|---|
-| [rill](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/rill) 与 [midi.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/midi.ts) | 选择独立安装的 `pi-roam`，解析 owner 的真实 HOME，传入 `--dir ~/.rill/roam`，核对 `paths --json`，构造净环境、私有 HOME、XDG 目录和 `PI_ROAM_DISCOVERY` | 不改写 Roam 的会话、任务或 provider 记录；不把终端运行的授权和密钥转给 Roam |
-| [midi-patch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/midi-patch.ts) 与 [patches/pi-roam](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/patches/pi-roam/1.12.0/README.md) | 把官方包复制成暂存副本并应用经哈希评审的下游补丁；补丁新增 `PI_ROAM_DISCOVERY`，在访问文件系统前替换固定发现根并加入 `.pi` 排除 | 官方 npm 安装保持只读；无策略时上游行为不变；每次生命周期命令校验暂存副本 |
-| [midi-plugin.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/midi-plugin.ts) 与 [packages/midi](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/midi) | 部署一个使用 v1 契约的插件：共享身份文本、当前模型区段、`primary` 会话偏好、Web 星标和侧栏 `Main chat` 链接 | 不创建会话、不复制消息、不授予权限；只通过公开的偏好、worker section 和 UI slot 扩展 |
+| [rill](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/rill) 与 [midi.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/midi.ts) | 选择独立安装的 `pi-roam`，解析 owner 的真实 HOME，传入 `--dir ~/.rill/roam`，核对 `paths --json`，构造净环境、私有 HOME、XDG 目录和 `PI_ROAM_DISCOVERY` | 不改写 Roam 的会话、任务或 provider 记录；不把终端运行的授权和密钥转给 Roam |
+| [midi-profile.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/midi-profile.ts) | 私有目录与树校验、`pi.json` 严格配置、受支持的 Skill 根、`midiPolicy()` 和净子进程环境 | 只构造 Roam 自己的 profile 和发现策略，不读取 `~/.pi`，不转发 provider 密钥 |
+| [midi-patch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/midi-patch.ts) 与 [patches/pi-roam](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/patches/pi-roam/1.12.0/README.md) | 把官方包复制成暂存副本并应用经哈希评审的下游补丁；补丁新增 `PI_ROAM_DISCOVERY`，在访问文件系统前替换固定发现根并加入 `.pi` 排除 | 官方 npm 安装保持只读；无策略时上游行为不变；每次生命周期命令校验暂存副本 |
+| [midi-compat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/midi-compat.ts)、[midi-backup.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/midi-backup.ts)、[midi-upgrade.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/midi-upgrade.ts) | 在 `~/.rill/midi-upgrade` 独立暂存候选，检查 Node/导出/插件/补丁并演练；备份停止后的 profile、Skills、vault key、插件和两套程序；带锁切换、失败恢复和显式回滚 | 不改写官方 npm 前缀，不覆盖旧补丁文件到新版本，不直接编辑 profile SQLite；不会撤销外部副作用 |
+| [midi-plugin.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/midi-plugin.ts) 与 [packages/midi](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/midi) | 部署一个使用 v1 契约的插件：共享身份文本、当前模型区段、`primary` 会话偏好、Web 星标和侧栏 `Main chat` 链接 | 不创建会话、不复制消息、不授予权限；只通过公开的偏好、worker section 和 UI slot 扩展 |
 
 [Rill 架构](../architecture/overview.md)记录这些部分和终端运行时如何并存。跨界面共享知识、任务交接、Roam Coordinator/Automation 集成和个人记忆在源码路线中是后续步骤，不属于当前已经实现的接口。
 
@@ -50,7 +52,7 @@ Roam 1.12.0 没有公开设置或插件钩子能替换所有固定发现根：�
 - 不监视或读取模板根，不读取机器级和项目级 MCP 配置文件；原生 Settings 添加的 MCP 服务器仍照常工作；
 - `.pi` 在读取元数据前被排除。
 
-补丁 README 把 manifest、19 个文件、精确策略 schema、应用步骤和维护条件放在一起；[项目访问策略](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/reference/pi-roam/project-access.md) 说明 Rill 实际加载的内容和不能保护的内容。升级 Roam 时应先安装新官方版本到独立前缀、新增对应版本的补丁目录并重新验证；版本或哈希不匹配会阻止启动，而不是悄悄运行未完整应用的副本。
+补丁 README 把 manifest、19 个文件、精确策略 schema、应用步骤和维护条件放在一起；[项目访问策略](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/docs/reference/pi-roam/project-access.md) 说明 Rill 实际加载的内容和不能保护的内容。升级 Roam 不需要把旧文件覆盖到新版本：`rill midi upgrade --check` 按候选版本寻找 `patches/pi-roam/<version>/manifest.json`，逐个检查上游哈希和 bundle 替换；缺少对应补丁目录会列出全部待复查文件。版本或哈希不匹配会阻止切换，而不是悄悄运行未完整应用的副本。具体的目录布局、备份范围、失败恢复和回滚流程见[独立升级与恢复](../walkthrough/midi-rill.md#5-独立升级与恢复)。
 
 ## 边界与未验证内容
 
@@ -58,6 +60,6 @@ Roam 1.12.0 没有公开设置或插件钩子能替换所有固定发现根：�
 - 补丁只覆盖本地 Node `ExecutionEnv` 以及 1.12.0 内联该实现的 `dist/main.js`、`dist/worker.js`；远程 `ExecutionEnv` 和 Pi Env 守护进程尚未支持排除参数。
 - 文件夹路径补全可能对兄弟项目或祖先目录的元数据做 `statx`，但不会列出或读取其指令和 `.pi`；系统检查 `/etc/pi`、`/etc/passwd`、`/etc/group` 仍是只读查询。
 - Roam 的公开插件 API 会随上游版本变化；`prompt.ts` 用标记切分静态介绍和动态后缀，并依靠测试锁定“重复渲染不叠加身份”。改变 Roam 版本前要重新检查这一文本边界。
-- 截至源码基线，Roam 侧的独立升级/回滚演练、Coordinator、Automation、外部编码代理、远程机器、浏览器/Computer Use 集成和跨界面连续性尚未完成；这些是路线计划，不是当前功能。
+- 独立升级与回滚已在一次性 HOME、合成数据和真实 npm 1.12.0 上完成步骤 1.6 验收；基线时 npm 没有更高发布，因此没有真实跨版本迁移记录，生产服务、生产 profile 和破坏性故障注入也未执行。Coordinator、Automation、外部编码代理、远程机器、浏览器/Computer Use 集成和跨界面连续性仍属于路线后续步骤，不是当前功能。
 
-继续阅读：[交互式 Midi Rill](../walkthrough/midi-rill.md)、[系统架构](../architecture/overview.md)、[earendil-works 与 Pi 包](./earendil-works.md) 和 [Roam 接入日志](../journal/roam-adoption.md)。
+继续阅读：[交互式 Midi Rill](../walkthrough/midi-rill.md)、[系统架构](../architecture/overview.md)、[earendil-works 与 Pi 包](./earendil-works.md)、[Roam 接入日志](../journal/roam-adoption.md) 和 [权限与升级日志](../journal/cli-permissions-and-upgrades.md)。

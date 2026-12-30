@@ -2,7 +2,7 @@
 title: 如何验证当前实现
 ---
 
-源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
+源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
 
 在 Rill 仓库执行：
 
@@ -12,7 +12,7 @@ npm run typecheck
 npm test
 ```
 
-建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 20 组测试文件：
+建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 23 组测试文件：
 
 ```text
 packages/agent/test/agent-loop.test.ts
@@ -29,15 +29,18 @@ packages/cli/test/chat.test.ts
 packages/cli/test/mcp.test.ts
 packages/cli/test/midi-identity.test.ts
 packages/cli/test/midi-patch.test.ts
+packages/cli/test/midi-upgrade.test.ts
 packages/cli/test/midi.test.ts
+packages/cli/test/permissions.test.ts
 packages/cli/test/providers.test.ts
 packages/cli/test/resources-cli.test.ts
 packages/cli/test/task.test.ts
 packages/cli/test/worker.test.ts
+packages/tools/test/permissions.test.ts
 packages/tools/test/tools.test.ts
 ```
 
-本次文档更新在源码基线 `db6cd0b` 上实际运行了 Midi 相关的 12 个测试（全部通过）；完整的 `npm test` 和实时测试需要在目标环境按上面的命令重新执行，本页不把局部结果当作全部测试结果。离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/evaluation.md#workline-checks)。需要 Linux、tmux 伪终端、`/usr/bin/bwrap`（Bubblewrap）和 `strace` 才能执行全部项目；缺少 tmux 时交互测试标记为跳过，缺少 Bubblewrap 时沙箱测试跳过，缺少 `strace` 时跟踪测试跳过。未执行的项目不会在结果里证明对应环境可用。
+本次文档更新在干净源码基线 `b67370d` 上运行了完整离线 `npm test`：159 个测试全部通过，失败 0、跳过 0，耗时约 329 秒；其中包括 8 个 CLI 权限测试、8 个 tools 权限测试、6 个 Midi 升级集成测试和 12 个既有 Midi 测试。离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/docs/evaluation.md#workline-checks)。需要 Linux、tmux 伪终端、`/usr/bin/bwrap`（Bubblewrap）和 `strace` 才能执行全部项目；缺少 tmux 时交互测试标记为跳过，缺少 Bubblewrap 时沙箱测试跳过，缺少 `strace` 时跟踪测试跳过。未执行的项目不会在结果里证明对应环境可用。
 
 各个 `*.live.ts` 都不在 `npm test` 中，需要真实 `OPENCODE_GO_API_KEY` 时显式运行；当前文档更新没有发起付费模型请求，也没有重新运行实时测试。
 
@@ -102,7 +105,18 @@ packages/tools/test/tools.test.ts
 - 压缩后、`/new` 后和新进程恢复后的上下文状态与上一回合用量；
 - 建议消息出现、`Tab` 只填充不发送、按键/补全/选择框让位、关闭开关、失败/超时/工具式静默、迟到结果拒绝；
 - 启动授权下的真实编辑与检查；无授权启动后对同一保存历史的写入和 Bash 被拒绝；`tools` 只包含 `echo,read,delegate`；
-- 失败检查、拒绝命令、写入后供应商失败不重放；`/copy` 复制最新完成回复并跟随 `/new`、`/resume` 和剪贴板缺失；`--allow-all` 的宿主机网络访问、跨出工作区写入及恢复后不继承授权。
+- 失败检查、拒绝命令、写入后供应商失败不重放；`/copy` 复制最新完成回复并跟随 `/new`、`/resume` 和剪贴板缺失；`--allow-all` 的 Full Access、工作区沙箱 Bash 和恢复后不继承授权。
+
+### `packages/cli/test/permissions.test.ts`（8 个，其中 7 个需 tmux）
+
+用临时 HOME、指向脚本化 provider 的 tmux 会话和链接名为 `rill` 的全局启动器验证：
+
+- 全局 `rill` 从当前目录启动、保留保存模型、两轮中文输入、退出和恢复；`rill --trust-project --allow-all` 同时加载项目指令并进入 Full Access；不创建 `~/.pi` 或项目 `.pi`；
+- Ask for approval 下写文件与 Bash 的拒绝、批准一次和重复调用阻止；四种模式的 `/permissions` 选择框、Esc 取消、切换后页脚与 `/status` 更新；
+- Approve for me 自动放行工作区写入和常规命令，对 `../outside.txt` 重定向和 `rm` 弹框；Full Access 在沙箱中执行；Read Only 不产生文件副作用；
+- 等待审批时 Ctrl+C 取消回合、SIGTERM 退出 143，恢复会话不继承 Full Access；
+- 后台 worker 在 Full Access 下写入，在 Read Only 下失败且不创建文件；
+- `--permissions` 与旧授权标志互斥、非法模式返回 2，旧标志组合优先级保持。
 
 ### `packages/cli/test/chat-resources.test.ts`（8 个，需 tmux）
 
@@ -140,7 +154,7 @@ packages/tools/test/tools.test.ts
 
 ### `packages/cli/test/task.test.ts`（3 个）
 
-启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
+启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
 
 - 启动器在共享数据库中保存任务准入、worker transcript 和一条验证过的结果收据；
 - 运行时在文件替换后立刻崩溃时，未改动的目标可由恢复确认完成，外部改过的目标保持 `unknown` 且保留外部内容；继续 `resume` 不重放写入也不产生新报告；
@@ -178,13 +192,21 @@ packages/tools/test/tools.test.ts
 
 验证 `renderIdentity()` 只替换 Roam 静态平台介绍、保留动态后缀、重复调用幂等，并处理缺失输入。
 
-真实安装与隔离验收不包含在 `npm test` 中：源码仓库 `docs/evaluation.md` 记录 2026-12-29 在 Contabo 上的安装、strace 跟踪、owner 登录、真实模型会话、身份/主对话和 19 文件发现策略测试；本次文档更新实际运行了以上 12 个 Midi 测试，全部通过。
+### `packages/cli/test/midi-upgrade.test.ts`（6 个）
+
+用真实的 npm 元数据格式、临时 HOME、合成 profile 数据库和假的 `pi-roam` 可执行文件覆盖独立升级与恢复：同版本独立重装验证；版本切换、profile/Skills/vault key 保留与回滚时的升级后数据归档；Node `engines`、公开导出、内置插件、tarball/安装文件完整性、类型契约、插件检查、补丁清单缺失和替换不匹配的拒绝；插件加载失败与启动失败自动恢复并保留失败现场；同版本重装与回滚；篡改备份、损坏数据库快照、当前服务不能停止时拒绝回滚、活锁拒绝、遗留事务恢复和未完成升级阻断普通命令。
+
+真实安装与隔离验收不包含在 `npm test` 中：源码仓库 `docs/evaluation.md` 记录 2026-12-29 在 Contabo 上的安装、strace 跟踪、owner 登录、真实模型会话、身份/主对话和 19 文件发现策略测试，以及 2026-12-30 用一次性 HOME 和真实 npm 1.12.0 完成的步骤 1.6 重装、备份校验、失败恢复、回滚和真实模型验证。本次文档更新的完整离线套件包含以上 18 个 Midi 测试，全部通过；没有重新运行这些真实安装或付费模型验收。
 
 ## 5. 工作区工具测试
 
 ### `packages/tools/test/tools.test.ts`（12 个，Bubblewrap 相关部分需环境支持）
 
-验证 `read` 行号/范围/截断和二进制/非法 UTF-8 拒绝；`write` 创建父目录、非法内容或取消不建目录；`edit` 不相交编辑、BOM/混合换行保留和缺失/重叠/歧义/无变化不动文件；绝对路径、遍历、目录/文件链接和硬链接拒绝；精确命令授权与超时范围；Bubblewrap 只读工作区、无宿主 HOME/密钥、输出和管道占用时的超时/取消；已打开 reader 在原子替换后仍读旧文件；并发修改保留旧内容并清理临时文件；`WriteCallHooks` 的 intent/saved 顺序与失败编辑不触发 saved。`--allow-all` 的宿主机 Bash 分支不在本文件单独测试，由 `chat-work.test.ts` 的 tmux 集成测试覆盖。
+验证 `read` 行号/范围/截断和二进制/非法 UTF-8 拒绝；`write` 创建父目录、非法内容或取消不建目录；`edit` 不相交编辑、BOM/混合换行保留和缺失/重叠/歧义/无变化不动文件；绝对路径、遍历、目录/文件链接和硬链接拒绝；精确命令授权与超时范围；Bubblewrap 只读工作区、无宿主 HOME/密钥、输出和管道占用时的超时/取消；已打开 reader 在原子替换后仍读旧文件；并发修改保留旧内容并清理临时文件；`WriteCallHooks` 的 intent/saved 顺序与失败编辑不触发 saved。
+
+### `packages/tools/test/permissions.test.ts`（8 个，Bubblewrap 相关测试需环境支持）
+
+直接调用 `createPermissionGate()`、`classifyBash()` 和 `createBashTool(..., "workspace")` 验证四种模式及旧授权：Read Only 只读并拒绝写/Bash/MCP 且不询问；Ask for approval 每次询问写、编辑、Bash 和 MCP，分别处理批准/拒绝/取消，无交互客户端时直接拒绝；Approve for me 放行工作区写入及 `node check.mjs`、安全重定向和管道等显式规则，对越界路径、`rm`、网络工具、破坏性程序和 MCP 问询；Full Access 放行工作区操作和 MCP；旧授权无需确认；Bash 检查拒绝展开、绝对/家目录路径、命令替换、后台运行、危险程序和安装/推送；Bubblewrap 工作区沙箱允许写工作区内文件并隐藏宿主 home/`~/.rill`，写出 `../outside` 不能改变宿主文件。
 
 ## 6. 不运行的实时测试与边界
 
@@ -207,4 +229,4 @@ packages/tools/test/tools.test.ts
 3. 一个测试需要 tmux 或 Bubblewrap 却被跳过时，它能证明哪些代码路径正确、不能证明哪些？
 4. 运行 `npm test` 时如果出现端口、socket 或残留运行时问题，应该先检查哪个锁文件、哪个临时 HOME，而不是直接删除真实 `~/.rill`？
 
-继续阅读：[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)、[后台任务、工作线与委派](../walkthrough/background-tasks.md)、[会话保存与恢复](../walkthrough/saved-sessions.md)、[上下文预算与压缩](../walkthrough/context-compaction.md) 和 [Phase 3 第三步日志](../journal/phase-3-step-3.md)。
+继续阅读：[权限模式与审批](../walkthrough/permissions.md)、[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)、[后台任务、工作线与委派](../walkthrough/background-tasks.md)、[会话保存与恢复](../walkthrough/saved-sessions.md)、[上下文预算与压缩](../walkthrough/context-compaction.md) 和 [Phase 3 第三步日志](../journal/phase-3-step-3.md)。

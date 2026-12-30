@@ -10,6 +10,7 @@ const sidebars: SidebarsConfig = {
       'walkthrough/model-request',
       'walkthrough/tool-loop',
       'walkthrough/workspace-tools',
+      'walkthrough/permissions',
       'walkthrough/saved-sessions',
       'walkthrough/context-compaction',
       'walkthrough/interactive-chat',
@@ -39,6 +40,7 @@ const sidebars: SidebarsConfig = {
       'journal/phase-3-step-2',
       'journal/phase-3-step-3',
       'journal/roam-adoption',
+      'journal/cli-permissions-and-upgrades',
     ]},
     {type: 'category', label: 'API 参考', items: [
       'api/model-adapter',

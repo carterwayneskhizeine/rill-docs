@@ -2,7 +2,7 @@
 title: 什么是 Agent Harness
 ---
 
-源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
+源码基线：[`da31b7a`](https://github.com/carterwayneskhizeine/rill-agent/tree/da31b7ae74602996d83bfa963095383486f2734a)。
 
 ## 从模型到 Agent
 
@@ -41,7 +41,7 @@ flowchart TD
 - **建议消息是独立可选请求。** 正常结束且没有失败工具的回合后，聊天用同一个模型再发一次仅含最近三轮用户和助手文本的无工具请求，有输入、输出和超时限制；结果只填入编辑器，不写入会话，用量单独统计。
 - **权限和密钥只属于本次 launch。** 保存对话记录模型选择和消息，不保存工作区授权、权限模式、具体 Bash 命令、项目信任、选中 Skill、MCP 授权或密钥。重启运行时或新客户端必须重新提供授权，恢复会话不会继承之前的 Full Access；后台 worker 在派发时复制当前模式，不能提高权限，无交互客户端时无法完成需要审批的操作。启动恢复会中止失去当前 launch 的原生运行。
 - **旧记录只读保留。** 旧 JSONL 会话和旧按任务 `.jsonl`/`.sqlite` 不自动迁移，当前客户端拒绝旧 UUID 会话并提示归档，新任务保留旧 request ID 避免冲突。
-- **第二个产品复用宿主而不是复制运行时。** Midi Rill 在独立的 `~/.rill/roam/` profile 中运行官方 Pi Roam，使用一个 Roam 插件提供与 CLI 共用的身份文本和主对话入口，并用版本锁定的补丁把发现限制在批准目录。`rill midi upgrade` 在独立 staging 中验证候选、备份 profile 和两套程序、切换并在失败时自动恢复，`rollback` 归档升级后状态再恢复旧版本；这些流程不改写 Rill CLI 的记录。CLI 和 Midi 的记录库、任务与授权保持独立；当前还没有跨界面交接，见[Midi Rill](../walkthrough/midi-rill.md)。
+- **第二个产品复用宿主而不是复制运行时。** Midi Rill 在独立的 `~/.rill/roam/` profile 中运行官方 Pi Roam，使用一个 Roam 插件提供与 CLI 共用的身份文本和主对话入口，并用版本锁定的补丁把发现限制在批准目录。`rill midi` 还按允许列表通过 Roam 原生插件源机制托管 Coordinator 插件，提供安装、独立开关、备份和更新，并把已安装插件纳入 Pi Roam 升级前的兼容检查与隔离演练；`rill midi upgrade` 在独立 staging 中验证候选、备份 profile 和两套程序、切换并在失败时自动恢复，`rollback` 归档升级后状态再恢复旧版本；这些流程不改写 Rill CLI 的记录。CLI 和 Midi 的记录库、任务与授权保持独立；当前还没有跨界面交接，见[Midi Rill](../walkthrough/midi-rill.md)。
 
 ## 常见概念
 

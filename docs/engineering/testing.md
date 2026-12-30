@@ -2,7 +2,7 @@
 title: 如何验证当前实现
 ---
 
-源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
+源码基线：[`da31b7a`](https://github.com/carterwayneskhizeine/rill-agent/tree/da31b7ae74602996d83bfa963095383486f2734a)。
 
 在 Rill 仓库执行：
 
@@ -12,7 +12,7 @@ npm run typecheck
 npm test
 ```
 
-建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 23 组测试文件：
+建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 24 组测试文件：
 
 ```text
 packages/agent/test/agent-loop.test.ts
@@ -28,6 +28,7 @@ packages/cli/test/chat-work.test.ts
 packages/cli/test/chat.test.ts
 packages/cli/test/mcp.test.ts
 packages/cli/test/midi-identity.test.ts
+packages/cli/test/midi-managed.test.ts
 packages/cli/test/midi-patch.test.ts
 packages/cli/test/midi-upgrade.test.ts
 packages/cli/test/midi.test.ts
@@ -40,7 +41,7 @@ packages/tools/test/permissions.test.ts
 packages/tools/test/tools.test.ts
 ```
 
-本次文档更新在干净源码基线 `b67370d` 上运行了完整离线 `npm test`：159 个测试全部通过，失败 0、跳过 0，耗时约 329 秒；其中包括 8 个 CLI 权限测试、8 个 tools 权限测试、6 个 Midi 升级集成测试和 12 个既有 Midi 测试。离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/docs/evaluation.md#workline-checks)。需要 Linux、tmux 伪终端、`/usr/bin/bwrap`（Bubblewrap）和 `strace` 才能执行全部项目；缺少 tmux 时交互测试标记为跳过，缺少 Bubblewrap 时沙箱测试跳过，缺少 `strace` 时跟踪测试跳过。未执行的项目不会在结果里证明对应环境可用。
+本次文档更新在干净源码基线 `da31b7a` 上运行了完整离线 `npm test`：165 个测试全部通过，失败 0、跳过 0，耗时约 208 秒；其中包括 8 个 CLI 权限测试、8 个 tools 权限测试和 24 个 Midi 测试（7 个启动器、1 个身份、4 个补丁、5 个托管插件布局、7 个升级/恢复集成）。离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/docs/evaluation.md#workline-checks)。需要 Linux、tmux 伪终端、`/usr/bin/bwrap`（Bubblewrap）和 `strace` 才能执行全部项目；缺少 tmux 时交互测试标记为跳过，缺少 Bubblewrap 时沙箱测试跳过，缺少 `strace` 时跟踪测试跳过。未执行的项目不会在结果里证明对应环境可用。
 
 各个 `*.live.ts` 都不在 `npm test` 中，需要真实 `OPENCODE_GO_API_KEY` 时显式运行；当前文档更新没有发起付费模型请求，也没有重新运行实时测试。
 
@@ -154,7 +155,7 @@ packages/tools/test/tools.test.ts
 
 ### `packages/cli/test/task.test.ts`（3 个）
 
-启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
+启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
 
 - 启动器在共享数据库中保存任务准入、worker transcript 和一条验证过的结果收据；
 - 运行时在文件替换后立刻崩溃时，未改动的目标可由恢复确认完成，外部改过的目标保持 `unknown` 且保留外部内容；继续 `resume` 不重放写入也不产生新报告；
@@ -192,11 +193,15 @@ packages/tools/test/tools.test.ts
 
 验证 `renderIdentity()` 只替换 Roam 静态平台介绍、保留动态后缀、重复调用幂等，并处理缺失输入。
 
-### `packages/cli/test/midi-upgrade.test.ts`（6 个）
+### `packages/cli/test/midi-managed.test.ts`（5 个）
 
-用真实的 npm 元数据格式、临时 HOME、合成 profile 数据库和假的 `pi-roam` 可执行文件覆盖独立升级与恢复：同版本独立重装验证；版本切换、profile/Skills/vault key 保留与回滚时的升级后数据归档；Node `engines`、公开导出、内置插件、tarball/安装文件完整性、类型契约、插件检查、补丁清单缺失和替换不匹配的拒绝；插件加载失败与启动失败自动恢复并保留失败现场；同版本重装与回滚；篡改备份、损坏数据库快照、当前服务不能停止时拒绝回滚、活锁拒绝、遗留事务恢复和未完成升级阻断普通命令。
+用合成原生插件布局和假的 `pi-roam` 验证托管插件：完整注册目录和相对源链接被接受；嵌套符号链接、硬链接、`.pi`、错误版本/peer/缺失 LICENSE、逃出或悬空链接、未登记链接、非链接条目、被替换的目录都拒绝；profile 树守卫拒绝受管目录之外的新增链接、硬链接和 `.pi`；备份保留相对链接并在恢复后的 profile 中重建，篡改备份链接、嵌套链接、外部符号链接和硬链接拒绝；程序目录符号链接被允许而 profile 仍按受管规则检查；托管插件兼容检查覆盖 peer 范围、身份、许可字段与 LICENSE 文件、运行时依赖、缺失内置插件、原生 `plugin check` 错误和 TypeScript 类型错误。
 
-真实安装与隔离验收不包含在 `npm test` 中：源码仓库 `docs/evaluation.md` 记录 2026-12-29 在 Contabo 上的安装、strace 跟踪、owner 登录、真实模型会话、身份/主对话和 19 文件发现策略测试，以及 2026-12-30 用一次性 HOME 和真实 npm 1.12.0 完成的步骤 1.6 重装、备份校验、失败恢复、回滚和真实模型验证。本次文档更新的完整离线套件包含以上 18 个 Midi 测试，全部通过；没有重新运行这些真实安装或付费模型验收。
+### `packages/cli/test/midi-upgrade.test.ts`（7 个）
+
+用真实的 npm 元数据格式、临时 HOME、合成 profile 数据库和假的 `pi-roam` 可执行文件覆盖独立升级与恢复：同版本独立重装验证；版本切换、profile/Skills/vault key 保留与回滚时的升级后数据归档；Node `engines`、公开导出、内置插件、tarball/安装文件完整性、类型契约、插件检查、补丁清单缺失和替换不匹配的拒绝；插件加载失败与启动失败自动恢复并保留失败现场；同版本重装与回滚；篡改备份、损坏数据库快照、当前服务不能停止时拒绝回滚、活锁拒绝、遗留事务恢复和未完成升级阻断普通命令；以及托管 Coordinator 通过原生插件命令安装、独立开关（`rill.midi` 保持加载）、升级检查包含托管插件、同版本 remove/install 更新、原生安装失败后的自动恢复，同时确认 Rill CLI 运行时、旧会话和官方 Pi Roam 程序未改变。
+
+真实安装与隔离验收不包含在 `npm test` 中：源码仓库 `docs/evaluation.md` 记录 2026-12-29 在 Contabo 上的安装、strace 跟踪、owner 登录、真实模型会话、身份/主对话和 19 文件发现策略测试，2026-12-30 用一次性 HOME 和真实 npm 1.12.0 完成的步骤 1.6 重装、备份校验、失败恢复、回滚和真实模型验证，以及同日在一次性 HOME、独立端口和真实 npm 1.12.0 上完成的步骤 2.1 Coordinator 插件验收：原生安装与加载、Web 入口、独立开关与重启、相对链接备份恢复和篡改拒绝、`upgrade --check` 包含托管插件、同版本更新、合成版本切换、不兼容候选拒绝和 `strace` 路径检查。本次文档更新的完整离线套件包含以上 24 个 Midi 测试，全部通过；没有重新运行这些真实安装或付费模型验收。
 
 ## 5. 工作区工具测试
 

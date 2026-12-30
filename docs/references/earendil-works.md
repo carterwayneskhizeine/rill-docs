@@ -2,7 +2,7 @@
 
 `@earendil-works` npm scope 和 [GitHub 组织](https://github.com/earendil-works) 发布 Pi 及相关项目。Pi 的主要代码集中在 [monorepo](https://github.com/earendil-works/pi)，另外一些 Pi 包从独立仓库发布。本页整理这些包、仓库和入口，方便后续 Harness 开发时先查找已有能力，再决定是否自己实现。信息在 2026-12-27 对照 npm 和 GitHub 核对。
 
-出现在本页不代表 Rill 选择了该包。[系统架构](../architecture/overview.md)记录 Rill 实际复用的部分：目前包括 `pi-ai`、`pi-agent-core`、`pi-coding-agent`、`pi-tui`、`pi-schema`、`pi-mcp`、`pi-durable` 和 `chord`；[参考项目](./index.md)记录 Pi 等项目的源码阅读笔记；2026-12-28 的 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md) 比较了这些包和派生项目在 Rill 各阶段的作用。
+出现在本页不代表 Rill 选择了该包。[系统架构](../architecture/overview.md)记录 Rill 实际复用的部分：终端 Rill 包括 `pi-ai`、`pi-agent-core`、`pi-coding-agent`、`pi-tui`、`pi-schema`、`pi-mcp`、`pi-durable` 和 `chord`；Midi Rill 另外在独立前缀安装 `@earendil-works/pi-roam` 1.12.0，并通过其插件契约和 `@earendil-works/elanor-react` UI 组件扩展 Web 产品，见 [Pi Roam 与 Rill 的接入边界](./pi-roam.md)；[参考项目](./index.md)记录 Pi 等项目的源码阅读笔记；2026-12-28 的 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md) 比较了这些包和派生项目在 Rill 各阶段的作用。
 
 ## 入口
 

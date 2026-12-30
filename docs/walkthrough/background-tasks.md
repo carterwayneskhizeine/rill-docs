@@ -2,7 +2,7 @@
 title: 后台任务、工作线与委派
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
 保存会话不必等 Rill 完成一件事才能继续对话。在共享 Pi Durable 运行时里，一次保存回合可以调用 `delegate` 发起多个独立后台目标，并用 `workline` 把相关任务归入同一组；`rill task dispatch --workline NAME` 也能从脚本创建同样的后台任务。每个后台任务拥有独立 worker conversation，由 Durable 调度，受运行时最多两个执行中后台 worker 的并发限制。worker 停止或暂停时，Rill 把与当前 attempt 匹配的有界结果和证据写回源会话；聊天用持久化游标确认已显示的通知，并可通过 `task_status` 和 `/tasks` 读取当前状态。本页从两个入口读到准入、工作线父任务、并发队列、授权、结果交付、等待命令和聊天行为；前台保存任务与证据规则见[保存的任务与崩溃恢复](./saved-tasks.md)，共享运行时见[会话保存与恢复](./saved-sessions.md)。
 
@@ -17,7 +17,7 @@ title: 后台任务、工作线与委派
 
 ### `delegate`
 
-[`delegationTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/system-prompt.ts#L35-L53) 的参数是：
+[`delegationTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/system-prompt.ts#L28-L46) 的参数是：
 
 - `goal`：必填，1–16,000 字符；
 - `expect`：可选，最多 16 项 `{ path, content }`，每项 `content` 最多 16,000 字符，路径必须是工作区相对路径；
@@ -26,11 +26,11 @@ title: 后台任务、工作线与委派
 
 系统提示词里的 `delegationInstructions` 要求：本轮每个独立目标调用一次 `delegate`，相关工作给相同 `workline`，计划/研究任务用 `readOnly`，立即返回任务 ID，结果稍后回来。因为每个 delegate 调用都用 `hash(JSON.stringify([turn, callId]))` 生成 request ID，同一回合的第二个不同调用有独立收据；同一调用被重放时会找到原收据。
 
-[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L380-L396) 在调用时闭包捕获当前能力：`workspace` 真实路径、`cwd`、`write` 与精确命令、`trustProject`、`model`、`thinking`、`windowLimit`、本轮明文 `apiKey`、以及当前实际连接并向模型提供的 MCP 工具子集（`status.tools.map(tool => tool.original)`）。工具文本是 `Background task <id> · <state>. Its result will appear in this conversation.`，`details` 是任务结果对象；它不等待 worker 完成。
+[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L381-L397) 在调用时闭包捕获当前能力：`workspace` 真实路径、`cwd`、`write` 与精确命令、`trustProject`、`model`、`thinking`、`windowLimit`、本轮明文 `apiKey`、以及当前实际连接并向模型提供的 MCP 工具子集（`status.tools.map(tool => tool.original)`）。工具文本是 `Background task <id> · <state>. Its result will appear in this conversation.`，`details` 是任务结果对象；它不等待 worker 完成。
 
 ### `rill task dispatch`
 
-[packages/cli/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/task.ts#L64-L222) 的 `dispatch` 接受 `--workline NAME`、`--request-id ID`、`--workspace DIR`、`--expect PATH=CONTENT` 和 run 授权参数（`--allow-write`、`--allow-bash`、`--model`、`--thinking`、`--mcp-config`、`--trust-project`）。约束：
+[packages/cli/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/task.ts#L64-L222) 的 `dispatch` 接受 `--workline NAME`、`--request-id ID`、`--workspace DIR`、`--expect PATH=CONTENT` 和 run 授权参数（`--allow-write`、`--allow-bash`、`--model`、`--thinking`、`--mcp-config`、`--trust-project`）。约束：
 
 - 拒绝 `--check`（后台只支持精确文件 `--expect`），拒绝 `--accept-unknown`；`--workline` 只适用于 `dispatch`、`list`、`wait`，不能用于 `create`、`run`、`resume`、`show`、`cancel`。
 - 没有 `--request-id` 时每次 dispatch 生成随机 UUID；显式复用同一 request ID 且 `goal`、`workspace`、`workline`、`readOnly`、`directory`、`check` 完全相同才返回已有任务 `created: false`，内容不同则拒绝。
@@ -39,7 +39,7 @@ title: 后台任务、工作线与委派
 
 ## 2. 准入事务与工作线父任务
 
-[`createTask()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task.ts#L95-L131) 在源会话的一个事务里完成准入。`workline` 和 `readOnly` 都是任务输入的一部分（[task-evidence.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-evidence.ts#L30-L47)）：
+[`createTask()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task.ts#L95-L131) 在源会话的一个事务里完成准入。`workline` 和 `readOnly` 都是任务输入的一部分（[task-evidence.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task-evidence.ts#L30-L47)）：
 
 ```mermaid
 sequenceDiagram
@@ -68,7 +68,7 @@ sequenceDiagram
 
 ### 工作线 `rill.workline`
 
-[packages/agent/src/workline.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/workline.ts#L1-L33) 定义：
+[packages/agent/src/workline.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/workline.ts#L1-L33) 定义：
 
 - `Workline` 是 `name: "rill.workline"`、版本 1 的 Durable 任务，初始阶段 `join`。`join` 用 `runtime.ownedTasks(ctx)` 读取当前子任务：有子任务时提交状态 `waiting`，检查点保持在 `join`，并设置 Durable 原生等待策略 `allSettled` 等待这些子任务；没有子任务时提交 `terminal` / `completed`。父任务被唤醒时重新执行 `join`，因此等待期间新准入的子任务也会被观察到。
 - `rill.workline-owner` 是会话作用域文档族，键为 `[originConversationId, worklineName]` 的 JSON。`worklineOwner()` 读取记录的父任务：如果不存在、已经终态、正在 `completing` 或已请求取消，就创建一个新的 `ownership: { kind: "conversation" }`、`background: true` 的 `Workline` 父任务并更新文档；否则复用现有父任务。所有子任务结束后名字可以重新用于新的一组。
@@ -87,7 +87,7 @@ worker 准入后在运行时 `launches` 内存表中持有自己的 grant，由 
 
 ### 并发上限与 `queued`
 
-[`definition()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-phase.ts#L57-L128) 在运行时进程内维护一个后台 worker 执行上限：
+[`definition()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task-phase.ts#L58-L129) 在运行时进程内维护一个后台 worker 执行上限：
 
 ```ts
 let available = 2; // 整个运行时最多两个后台 worker 同时进入执行阶段
@@ -102,17 +102,17 @@ let available = 2; // 整个运行时最多两个后台 worker 同时进入执�
 
 ## 4. 结果交付、匹配与已显示记录
 
-worker 的 attempt 结束后仍在提交 outcome 的同一 SQLite 事务中交付结果。[`workerResult()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-results.ts#L12-L28) 生成：
+worker 的 attempt 结束后仍在提交 outcome 的同一 SQLite 事务中交付结果。[`workerResult()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task-results.ts#L12-L28) 生成：
 
 - `task`、`conversation`、可选 `workline`、`attempt`、`outcome`（`passed` 显示为 `complete`）；
-- `answer`：worker 最后一次正常停止的回答，最多 4,000 字符，已知密钥替换为 `[hidden]`；永久取消时清空为 `""`（[事故 014](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/014-worker-reports.md)：取消报告不能继续携带旧 attempt 的回答）；
+- `answer`：worker 最后一次正常停止的回答，最多 4,000 字符，已知密钥替换为 `[hidden]`；永久取消时清空为 `""`（[事故 014](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/014-worker-reports.md)：取消报告不能继续携带旧 attempt 的回答）；
 - `verification`：原因前 1,000 字符；`files`：已 `applied` 或匹配 `--expect` 的文件，最多 16 个；`remaining`：未解决疑问和未匹配期望，最多 12 条。
 
-[`deliverResult()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-results.ts#L30-L35) 调用源会话的 `admit(tx, { type: "write", requestId: "rill.worker-result:<task>:<attempt>:<outcome>", entry: { kind: "rill.task-result", data } })`。`admit` 是只追加被动条目的写入，不启动模型、不打断源回合；同一任务、attempt、outcome 的收据唯一。`resultText()` 第一行在有工作线时显示 `Task <id> · <outcome> · <workline>`。
+[`deliverResult()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task-results.ts#L30-L35) 调用源会话的 `admit(tx, { type: "write", requestId: "rill.worker-result:<task>:<attempt>:<outcome>", entry: { kind: "rill.task-result", data } })`。`admit` 是只追加被动条目的写入，不启动模型、不打断源回合；同一任务、attempt、outcome 的收据唯一。`resultText()` 第一行在有工作线时显示 `Task <id> · <outcome> · <workline>`。
 
 ### 只显示与当前 attempt 匹配的报告
 
-[`taskResults()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-results.ts#L47-L66) 额外接收 `current(report)` 谓词并维护已见过的 task ID 集合：同一任务的多条历史报告只考虑一条，并必须通过 [`currentResult()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task.ts#L252-L256)：
+[`taskResults()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task-results.ts#L47-L66) 额外接收 `current(report)` 谓词并维护已见过的 task ID 集合：同一任务的多条历史报告只考虑一条，并必须通过 [`currentResult()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task.ts#L252-L256)：
 
 ```text
 view.state === report.outcome
@@ -124,7 +124,7 @@ view.state === report.outcome
 
 ### 显示确认 `Displayed`
 
-[`Displayed`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/task-results.ts#L5-L10) 是源会话的文档 `{ entry: number }`，记录聊天最后确认显示到哪条结果条目。`activity` 没有显式游标时从 `Displayed.entry` 开始读取；聊天显示通知后调用运行时 `acknowledge` 更新该条目：
+[`Displayed`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/task-results.ts#L5-L10) 是源会话的文档 `{ entry: number }`，记录聊天最后确认显示到哪条结果条目。`activity` 没有显式游标时从 `Displayed.entry` 开始读取；聊天显示通知后调用运行时 `acknowledge` 更新该条目：
 
 - 成功显示并确认后，重启聊天或重新连接不会再次通知旧结果，但 `/tasks group NAME` 仍能列出任务和状态。
 - 显示与确认之间崩溃可能再次显示同一条通知（至少一次显示）；结果条目本身的提交收据仍然唯一。
@@ -134,16 +134,16 @@ view.state === report.outcome
 
 ## 5. `task_status` 与工作线状态查询
 
-保存对话曾经创建过任务后（`SessionView.hasTasks` 由 `scanTasks({ kind: "rill.task", conversationId })` 计算），后续保存回合在 `delegate` 之外加入 `task_status` 工具（[system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/system-prompt.ts#L38-L42)）。参数只有可选的 `workline`。聊天本地状态估算也会在 `hasTasks` 时把 `delegate` 和 `task_status` 一起计入工具声明。
+保存对话曾经创建过任务后（`SessionView.hasTasks` 由 `scanTasks({ kind: "rill.task", conversationId })` 计算），后续保存回合在 `delegate` 之外加入 `task_status` 工具（[system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/system-prompt.ts#L31-L35)）。参数只有可选的 `workline`。聊天本地状态估算也会在 `hasTasks` 时把 `delegate` 和 `task_status` 一起计入工具声明。
 
-[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L400-L405) 只在有 `delegation`/`coordination` 回调时挂接 `task_status.execute`；它调用 `task.ts` 的 `coordination(origin).status(workline)`，对应 `workerStatus({ workline }, origin)`，返回当前会话（或该 workline）**最近 16 个任务**的 JSON：
+[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L401-L406) 只在有 `delegation`/`coordination` 回调时挂接 `task_status.execute`；它调用 `task.ts` 的 `coordination(origin).status(workline)`，对应 `workerStatus({ workline }, origin)`，返回当前会话（或该 workline）**最近 16 个任务**的 JSON：
 
 ```text
 { id, workline, goal (前 300 字符), state, remaining (前 3 条),
   answer (前 1000 字符), verification, files }
 ```
 
-工具结果是普通工具结果，因此当前回合能看到完整内容；之后回合的历史投影由 [`historicalMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/session.ts#L35-L51) 把旧的 `task_status` 工具结果替换为 `Earlier task snapshot omitted. Check current task status.`，避免过期快照继续影响模型。`task_status` 是只读查询，不修改任务，也不授予权限。
+工具结果是普通工具结果，因此当前回合能看到完整内容；之后回合的历史投影由 [`historicalMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/session.ts#L35-L51) 把旧的 `task_status` 工具结果替换为 `Earlier task snapshot omitted. Check current task status.`，避免过期快照继续影响模型。`task_status` 是只读查询，不修改任务，也不授予权限。
 
 `workerStatus()` / `coordination.status()` 的规则：
 
@@ -155,7 +155,7 @@ view.state === report.outcome
 
 ### 聊天 `/tasks`
 
-[packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/chat.ts#L179-L212) 的 `taskCommand()`：
+[packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/chat.ts#L180-L213) 的 `taskCommand()`：
 
 - `/tasks` 列出当前源会话全部后台任务，每行 `#ID · state · [workline ·] goal`，没有任务时提示。
 - `/tasks group NAME` 按 `workline` 精确过滤当前会话的任务，参数名称可包含空格（`args.slice(1).join(" ")`）。
@@ -181,7 +181,7 @@ view.state === report.outcome
 
 ## 8. 测试与实验
 
-[packages/cli/test/worker.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/worker.test.ts) 现在有 12 个测试（多数需要 tmux），覆盖：
+[packages/cli/test/worker.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/worker.test.ts) 现在有 12 个测试（多数需要 tmux），覆盖：
 
 - 原有 8 个：委派后继续回答、独立工具/历史/结果路由、客户端退出仍交付；主请求取消与只取消 worker 的隔离；`dispatch` 退出后运行、重复 request ID、运行时崩溃后的验证与未知目标；委派继承限制；后台 MCP 丢回复跨重启；无密钥 worker 等待显式恢复；聊天运行计数、`/tasks` 详情、重开显示保存报告和等待 worker 恢复/取消。
 - 一个回合调用两次 `delegate`：同一 workline 下创建两个不同 ID、不同 request ID、不同 worker conversation 但相同 `durable.owner` 的子任务；写入者拥有 `write`、计划者没有，二者都没有 `delegate`；主对话仍回答；`rill task wait --workline Project` 在两个 worker 停止后返回 `complete`/`unverified`；运行时重启后通过模型 `task_status` 读取摘要、取消计划任务后下一请求不再包含旧回答，且历史投影省略旧状态快照。

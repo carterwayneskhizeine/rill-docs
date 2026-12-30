@@ -2,9 +2,9 @@
 title: 项目指令与 Skills
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
-每回合的系统提示词由共享的 [packages/agent/src/system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/system-prompt.ts#L12-L33) 组装：固定 Rill 身份、简短介绍规则和仅被询问时回答的当前模型 ID，再按需加入 `RILL_SYSTEM_PROMPT`、工作区路径与文件权限、项目指令、Skill 目录和手动选中的 Skill 正文。工作区里的规则和可复用流程需要显式信任才能加载。当前共享对话适配器 [packages/agent/src/conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts) 在每个回合重新调用 [resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts) 读取当前文件，并提供 `skill` 工具按需加载正文和资源。本页从信任边界、文件读取和渐进披露读到历史投影与测试；工作区权限与沙箱见[工作区工具与权限隔离](./workspace-tools.md)，MCP 见[本地 MCP 工具](./mcp-tools.md)。
+每回合的系统提示词由共享的 [packages/agent/src/system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/system-prompt.ts#L5-L26) 组装：固定 Rill 身份（来自 [packages/midi/identity.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/midi/identity.ts)、与 Midi Rill 共用）、仅被询问时回答的当前模型 ID，再按需加入 `RILL_SYSTEM_PROMPT`、工作区路径与文件权限、项目指令、Skill 目录和手动选中的 Skill 正文。工作区里的规则和可复用流程需要显式信任才能加载。当前共享对话适配器 [packages/agent/src/conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts) 在每个回合重新调用 [resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/resources.ts) 读取当前文件，并提供 `skill` 工具按需加载正文和资源。本页从信任边界、文件读取和渐进披露读到历史投影与测试；工作区权限与沙箱见[工作区工具与权限隔离](./workspace-tools.md)，MCP 见[本地 MCP 工具](./mcp-tools.md)。
 
 ## 1. 为什么需要显式的信任边界
 
@@ -12,16 +12,16 @@ title: 项目指令与 Skills
 
 - 检测到的 `AGENTS.md` 或 `CLAUDE.md` 状态是 `untrusted`，内容不会进入提示词；
 - 项目 Skills 不出现在目录中，`skills.projectSkipped` 为 `true`；
-- `RILL_SKILLS_DIRS` 和 `~/.agents/skills` 中的 Skills 仍然可用，因为它们本来就是调用者显式配置或属于当前用户的目录；
+- `RILL_SKILLS_DIRS`、`~/.rill/skills` 和 `~/.agents/skills` 中的 Skills 仍然可用，因为它们本来就是调用者显式配置或属于当前用户的目录；
 - Rill 不读取 `~/.pi`、Pi 的默认 Skill 目录或父目录中的指令文件，也不启动 Pi CLI。
 
 这份信任和 `--allow-write`、`--allow-bash` 一样只属于当前进程或本次 launch，不写入保存对话，恢复会话不会恢复它。每个回合按当前参数重新加载，所以修改工作区里的规则或 Skill 后下一回合立即生效。后台 worker 也按当前 `--trust-project` 和 Skill 目录重新加载，不复制源对话的旧资源文本。
 
 ## 2. 入口与调用顺序
 
-[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/terminal.ts) 为 `rill model` 提供 `--trust-project`（必须配合 `--workspace`）和 `--skill NAME`；`rill chat` 启动时接受 `--trust-project`，聊天中通过 `/skills` 查看、通过 `/skill NAME` 选择。两者都把当前 `trustProject` 和选中 Skill 名字作为请求字段交给运行时。
+[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/terminal.ts) 为 `rill model` 提供 `--trust-project`（必须配合 `--workspace`）和 `--skill NAME`；`rill chat` 启动时接受 `--trust-project`，聊天中通过 `/skills` 查看、通过 `/skill NAME` 选择。两者都把当前 `trustProject` 和选中 Skill 名字作为请求字段交给运行时。
 
-共享的 [`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L349-L409) 在选定模型、准备密钥之后、连接 MCP 和提交输入之前处理资源：
+共享的 [`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L350-L410) 在选定模型、准备密钥之后、连接 MCP 和提交输入之前处理资源：
 
 1. `loadTurnResources({ workspace, trustProject, extraDirs: configuredSkillDirs(settings.skillDirs) })` 读取项目指令并发现 Skills。`workspace` 只在本次有工作区授权时传入。
 2. 如果请求带有 `selectedSkill`，在当前发现结果中查找同名 Skill，否则先抛错再抛出 `The selected Skill is unavailable.`；然后用 `loadSkillBody()` 读取正文。Skill 被删除、改名或变成无效文件时，回合在模型请求前失败，客户端恢复草稿或返回参数/拒绝错误。
@@ -33,38 +33,39 @@ title: 项目指令与 Skills
 
 ## 3. 项目指令：`loadProjectInstructions()`
 
-[resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts#L251-L288) 只检查工作区根目录的两个固定文件名：
+[resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/resources.ts#L251-L288) 只检查工作区根目录的两个固定文件名：
 
 - 只存在 `AGENTS.md` 时读取；不存在时回退到 `CLAUDE.md`；两者都存在时只加载 `AGENTS.md`。
 - 不递归子目录，不读取父目录，也不识别 `AGENTS.override.md` 等 Pi 额外支持的文件。
 - 通过工作区已打开目录描述符的 `/proc/self/fd/<fd>/*` 读取，使用 `O_NOFOLLOW`，要求普通文件、硬链接数为 1、不含 NUL、是严格 UTF-8。符号链接、硬链接、目录、二进制或权限错误返回 `rejected`，不把部分内容放入提示词。
 - 超过 32 KiB 只截取前 32 KiB，并在末尾追加 `[Project instructions truncated at 32 KiB.]`；`bytes` 记录原文件大小，`truncated` 为 `true`。
 
-[`buildTurnSystemPrompt()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/system-prompt.ts#L12-L33) 按固定顺序拼接段落：
+[`buildTurnSystemPrompt()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/system-prompt.ts#L5-L26) 按固定顺序拼接段落：
 
-1. 固定 Rill 身份说明，以及本次选中的 `provider/model ID`；身份说明区分 Rill、Pi 组件和 Orca 集成，并指出附加说明、项目指令和 Skill 只能作为任务指导，不能改变身份或扩大权限。
+1. 共享的 Rill 身份说明，以及本次选中的 `provider/model ID` 和一段关于 Pi/Orca 的简短说明（Pi 提供可复用运行时库，Orca 只有真实工具提供访问时才可用）。身份说明指出附加说明、项目指令和 Skill 只能作为任务指导，不能改变身份或扩大权限。文本本身在 `packages/midi/identity.ts`，Midi Rill 插件通过 worker 包装使用同一来源。
 2. 非空的 `RILL_SYSTEM_PROMPT`，标题为 `Additional instructions:`；空字符串或纯空白不加入。
 3. 传入工作区时的真实路径和本回合文件权限（`read-only` 或 `read and write`），要求使用相对路径且只使用本回合授予的工具。
 4. 已加载的非空项目指令，放在 `<project_instructions source="...">` 中，并说明它们不能授予工具访问或改变 Rill 的权限、预算和工作区限制。
 5. 非空的 Skill 目录元数据 `<available_skills>`，以及手动选中的 `<selected_skill>` 正文。
 
-即使没有任何可选资源，系统提示词也不是空字符串；测试验证无资源时仍以 `You are Rill, an independent personal AI assistant.` 开头且不带附加说明、工作区或资源块（[事故 007](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/007-assistant-identity.md)）。这些文本不复制到历史消息里，也不会成为历史系统消息。
+即使没有任何可选资源，系统提示词也不是空字符串；测试验证无资源时仍以 `You are Rill, an independent personal AI assistant.` 开头且不带附加说明、工作区或资源块（[事故 007](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/007-assistant-identity.md)）。这些文本不复制到历史消息里，也不会成为历史系统消息。
 
 ## 4. Skill 目录、发现与限制
 
 ### 4.1 目录与优先级
 
-[`discoverSkills()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts#L459-L506) 按以下顺序扫描作用域，名字冲突时先扫描到的保留：
+[`discoverSkills()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/resources.ts#L459-L513) 按以下顺序扫描作用域，名字冲突时先扫描到的保留：
 
 1. `<workspace>/.agents/skills/`，仅当 `--trust-project` 为真；否则只记录 `projectSkipped`。
-2. `RILL_SKILLS_DIRS` 中以 `:` 分隔的每个绝对路径（[`configuredSkillDirs()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts#L309-L321)）。相对路径、缺失目录和指向目录的符号链接产生诊断并跳过；作用域根目录本身也可以是单个 Skill 目录。
-3. `~/.agents/skills/`。
+2. `RILL_SKILLS_DIRS` 中以 `:` 分隔的每个绝对路径（[`configuredSkillDirs()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/resources.ts#L309-L321)）。相对路径、缺失目录和指向目录的符号链接产生诊断并跳过；作用域根目录本身也可以是单个 Skill 目录。
+3. `~/.rill/skills/`。
+4. `~/.agents/skills/`。
 
-一个目录直接包含 `SKILL.md` 就视为一个 Skill，不再向下递归；否则在作用域内最多向下扫描四层分组目录。目录项按名称排序，跳过隐藏项（以 `.` 开头）和 `node_modules`。重复判断使用目录的 `realpath`，同一目录经不同配置路径出现也只加入一次。
+一个目录直接包含 `SKILL.md` 就视为一个 Skill，不再向下递归；否则在作用域内最多向下扫描四层分组目录。目录项按名称排序，跳过隐藏项（以 `.` 开头）和 `node_modules`。重复判断使用目录的 `realpath`，同一目录经不同配置路径出现也只加入一次。`~/.rill/skills/` 排在额外目录之后、`~/.agents/skills/` 之前，是 Rill 自己的用户级 Skill 目录；Midi Rill 启动器也使用同一顺序并会在缺失时以 700 权限创建它。
 
 ### 4.2 解析与校验
 
-Rill 复用 `@earendil-works/pi-coding-agent` 导出的 `parseFrontmatter()` 拆分 YAML 与正文，但字段校验、大小限制和链接拒绝都由 Rill 执行（[`parseSkill()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts#L212-L241)）：
+Rill 复用 `@earendil-works/pi-coding-agent` 导出的 `parseFrontmatter()` 拆分 YAML 与正文，但字段校验、大小限制和链接拒绝都由 Rill 执行（[`parseSkill()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/resources.ts#L212-L241)）：
 
 | 项目 | 规则 |
 |---|---|
@@ -78,15 +79,15 @@ Rill 复用 `@earendil-works/pi-coding-agent` 导出的 `parseFrontmatter()` 拆
 
 ### 4.3 打开路径的每个组成部分
 
-只对叶子使用 `O_NOFOLLOW` 不足以阻止发现之后把上层目录替换成符号链接。因此 [resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts#L158-L206) 从固定的根描述符开始，逐段通过 `/proc/self/fd/<fd>/<part>` 打开目录，对每段使用 `O_DIRECTORY | O_NOFOLLOW`；出现 `..`、链接或非目录立即拒绝。读取文件时使用 `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`，并在打开后的描述符上再次 `fstat` 检查类型和硬链接数。这个约束同样适用于 `SKILL.md` 和 Skill 内资源文件，是 [事故 004](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/004-skill-history-and-paths.md) 修复的一部分。
+只对叶子使用 `O_NOFOLLOW` 不足以阻止发现之后把上层目录替换成符号链接。因此 [resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/resources.ts#L158-L206) 从固定的根描述符开始，逐段通过 `/proc/self/fd/<fd>/<part>` 打开目录，对每段使用 `O_DIRECTORY | O_NOFOLLOW`；出现 `..`、链接或非目录立即拒绝。读取文件时使用 `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`，并在打开后的描述符上再次 `fstat` 检查类型和硬链接数。这个约束同样适用于 `SKILL.md` 和 Skill 内资源文件，是 [事故 004](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/004-skill-history-and-paths.md) 修复的一部分。
 
 ## 5. 渐进披露与 `skill` 工具
 
-系统提示词只放每个 Skill 的 `name`、`description` 和 `source`，位于 `<available_skills>` 块，不包含正文或附件内容（[`buildSkillMetadata()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/resources.ts#L613-L628)），展示前转义 XML 特殊字符。目录很小，模型先判断是否匹配，再按需读取正文。
+系统提示词只放每个 Skill 的 `name`、`description` 和 `source`，位于 `<available_skills>` 块，不包含正文或附件内容（[`buildSkillMetadata()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/resources.ts#L620-L635)），展示前转义 XML 特殊字符。目录很小，模型先判断是否匹配，再按需读取正文。
 
-发现至少一个 Skill 时，[`createSkillTool()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/skill-tool.ts#L16-L67) 返回名为 `skill` 的 `AgentTool`：
+发现至少一个 Skill 时，[`createSkillTool()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/skill-tool.ts#L16-L67) 返回名为 `skill` 的 `AgentTool`：
 
-- 参数 `{ name: string, resource?: string }`，`constrainedSampling: false`，因为 `resource` 可选，严格采样会把它变成必填 `null`（与 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/002-optional-tool-arguments.md) 同类）。
+- 参数 `{ name: string, resource?: string }`，`constrainedSampling: false`，因为 `resource` 可选，严格采样会把它变成必填 `null`（与 [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/002-optional-tool-arguments.md) 同类）。
 - 不带 `resource` 时加载 `SKILL.md` 正文并返回正文和受限附件路径列表（最多 50 个文件、三层子目录、最多 300 个目录项），不返回附件内容。
 - 带 `resource` 时要求该 Skill 在**当前回合**已加载过，再读取相对路径下的单个文本文件，最多 32 KiB。路径拒绝绝对路径、`file://`、`~`、`..`、空路径、链接和硬链接。
 - 同一个 Skill 在同一个工具实例中再次加载不重复正文，只返回提示；手动选中并写入系统提示词的 Skill 标记为 `preloaded`，模型再次调用时提示已在系统提示词中，但仍可读取附件。
@@ -103,15 +104,15 @@ Rill 复用 `@earendil-works/pi-coding-agent` 导出的 `parseFrontmatter()` 拆
 - 回合结束清空选择；取消、`/new`、`/resume` 也清空；另一个进程推进会话导致 `start` 事件刷新历史时保留当前选择。
 - 没有手动选择时，模型可自行调用 `skill` 工具；工具结果作为普通对话历史保存，但其 `details` 让终端显示 `Tool skill · Succeeded · alpha (project)` 或 `alpha/references/note.md`，恢复会话时据此重放该行。
 
-保存对话在 Durable 中保留原始 `skill` 工具结果（包括正文和资源文本）供本机查看；但 [`historicalMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/session.ts#L35-L51) 在构造模型历史和压缩投影时会把**之前回合**中成功的 `skill` 工具结果替换为：
+保存对话在 Durable 中保留原始 `skill` 工具结果（包括正文和资源文本）供本机查看；但 [`historicalMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/session.ts#L35-L51) 在构造模型历史和压缩投影时会把**之前回合**中成功的 `skill` 工具结果替换为：
 
 ```text
 Skill content from an earlier turn is omitted. Load the current Skill again if needed.
 ```
 
-工具调用与结果的 ID 配对保留，摘要请求同样看不到旧 Skill 正文和附件文本；同一个 `historicalMessage()` 也把之前回合的 `history` 工具结果替换为 `Earlier history lookup omitted.`，把旧 `task_status` 工具结果替换为 `Earlier task snapshot omitted. Check current task status.`。下一回合系统提示词里的目录和手动选中正文都来自当前文件。用户或助手消息中主动引用的旧内容不会被改写。这个行为对应 [事故 004](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/004-skill-history-and-paths.md)：不能把删除或替换掉的 Skill 文本当成当前指令继续发送。
+工具调用与结果的 ID 配对保留，摘要请求同样看不到旧 Skill 正文和附件文本；同一个 `historicalMessage()` 也把之前回合的 `history` 工具结果替换为 `Earlier history lookup omitted.`，把旧 `task_status` 工具结果替换为 `Earlier task snapshot omitted. Check current task status.`。下一回合系统提示词里的目录和手动选中正文都来自当前文件。用户或助手消息中主动引用的旧内容不会被改写。这个行为对应 [事故 004](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/004-skill-history-and-paths.md)：不能把删除或替换掉的 Skill 文本当成当前指令继续发送。
 
-当前版本的 `historicalMessage()` 还处理输出长度截断：如果一条 assistant 消息的 `stopReason === "length"` 且包含 `toolCall`，投影中会去掉这些未执行的调用片段，同时保留原始记录。这样下一轮请求不会出现没有配对结果、也未执行的工具调用（[事故 013](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/013-truncated-tool-request.md)）。当前回合的消息不受旧 Skill/history 省略影响，只有当前回合发生截断时才按上述规则清理。
+当前版本的 `historicalMessage()` 还处理输出长度截断：如果一条 assistant 消息的 `stopReason === "length"` 且包含 `toolCall`，投影中会去掉这些未执行的调用片段，同时保留原始记录。这样下一轮请求不会出现没有配对结果、也未执行的工具调用（[事故 013](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/013-truncated-tool-request.md)）。当前回合的消息不受旧 Skill/history 省略影响，只有当前回合发生截断时才按上述规则清理。
 
 ## 7. 上下文预算与聊天状态
 
@@ -132,9 +133,9 @@ cd /root/Code/rill-agent
 node --test packages/agent/test/resources.test.ts packages/cli/test/resources-cli.test.ts packages/cli/test/chat-resources.test.ts
 ```
 
-- [packages/agent/test/resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/test/resources.test.ts)（6 个测试）在临时目录直接验证指令信任、回退、截断和链接拒绝，Skill 作用域优先级、碰撞和诊断，正文/资源读取、重复加载、过期文件、目录限制，以及被替换祖先目录的逃逸回归。
-- [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/resources-cli.test.ts)（10 个测试，部分需要 `strace`）通过真实 `./rill model` 和脚本化 fetch 检查请求体：不信任不加载、编辑后重新加载、恢复会话不保留旧规则、Skill 正文按需出现、权限升级被拒绝、压缩不把当前指令或选中正文写进历史、旧 Skill 结果在后续请求中被省略、截断的工具片段不进入下一请求、`~/.pi` 不被访问、`SKILL.md` 读取次数受控。
-- [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/chat-resources.test.ts)（8 个测试）验证两个客户端发送相同默认身份和顺序拼接的附加说明、工作区、项目指令、Skill 目录与选中正文；无资源请求仍带身份；还覆盖 `/skills`、`/skill`、`/status`、删除后拒绝、自动选择、取消清理、会话恢复重放工具详情和压缩后的提示来源。
+- [packages/agent/test/resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/test/resources.test.ts)（7 个测试）在临时目录直接验证指令信任、回退、截断和链接拒绝，Skill 作用域优先级（含 `~/.rill/skills/` 与 `~/.agents/skills/` 的顺序和碰撞）、额外目录和诊断，正文/资源读取、重复加载、过期文件、目录限制，以及被替换祖先目录的逃逸回归。
+- [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/resources-cli.test.ts)（10 个测试，部分需要 `strace`）通过真实 `./rill model` 和脚本化 fetch 检查请求体：不信任不加载、编辑后重新加载、恢复会话不保留旧规则、Skill 正文按需出现、权限升级被拒绝、压缩不把当前指令或选中正文写进历史、旧 Skill 结果在后续请求中被省略、截断的工具片段不进入下一请求、`~/.pi` 不被访问、`SKILL.md` 读取次数受控。
+- [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/chat-resources.test.ts)（8 个测试）验证两个客户端发送相同默认身份和顺序拼接的附加说明、工作区、项目指令、Skill 目录与选中正文；无资源请求仍带身份；还覆盖 `/skills`、`/skill`、`/status`、删除后拒绝、自动选择、取消清理、会话恢复重放工具详情和压缩后的提示来源。
 
 小实验：
 

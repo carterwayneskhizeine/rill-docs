@@ -2,21 +2,22 @@
 title: 工作区工具与权限隔离
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
-`echo` 只能证明工具循环能工作。真正让 Agent 检查、修改和验证文件，需要一组受控的文件与命令工具。`read`、`write`、`edit`、`bash` 由 `@earendil-works/pi-coding-agent` 的工具工厂生成；Rill 通过 `operations` 注入自己的路径检查、写入流程、编辑匹配前检查和 Bubblewrap 沙箱，再由 `conversation.ts` 包装成 Durable 工具。本页从命令行参数读到工具包装、权限边界与测试。`rill model` 和 `rill chat` 使用同一组工具和限制，区别只在授权生命周期：前者每次调用授权，后者在启动时授权并应用于整个进程的每个回合。
+`echo` 只能证明工具循环能工作。真正让 Agent 检查、修改和验证文件，需要一组受控的文件与命令工具。`read`、`write`、`edit`、`bash` 由 `@earendil-works/pi-coding-agent` 的工具工厂生成；Rill 通过 `operations` 注入自己的路径检查、写入流程、编辑匹配前检查和 Bash 执行方式——默认是只读 Bubblewrap 沙箱，`rill chat --allow-all` 则显式改为宿主机 Bash——再由 `conversation.ts` 包装成 Durable 工具。本页从命令行参数读到工具包装、权限边界与测试。`rill model` 和 `rill chat` 使用同一组工具和限制，区别只在授权生命周期：前者每次调用授权，后者在启动时授权并应用于整个进程的每个回合。
 
 ## 1. 授权入口与工作区准备
 
-工作区授权只在一次进程或本次 launch 中有效，恢复已保存的会话不会恢复之前的授权。三个客户端在参数解析后调用 [execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/execute.ts#L67-L78) 的 `prepareWorkspace()` 和 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/index.ts#L9-L15) 的 `workspaceTools()`：
+工作区授权只在一次进程或本次 launch 中有效，恢复已保存的会话不会恢复之前的授权。三个客户端在参数解析后调用 [execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/execute.ts#L68-L79) 的 `prepareWorkspace()` 和 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/index.ts#L9-L15) 的 `workspaceTools()`：
 
 | 参数 | 打开的能力 |
 |---|---|
 | 无 | 只有 `echo`；`rill chat` 要求至少提供 `--workspace` |
 | `--workspace DIR` | `read` |
 | `--workspace DIR --allow-write` | `read`、`write`、`edit` |
-| `--workspace DIR --allow-bash CMD` | `read` 加只允许精确命令 `CMD` 的 `bash`，可重复传入 |
-| 组合 | 对应用户显式开启的全部工具 |
+| `--workspace DIR --allow-bash CMD` | `read` 加只允许精确命令 `CMD` 的沙箱 `bash`，可重复传入 |
+| `--workspace DIR --allow-all` | 仅 `rill chat`：`read`、`write`、`edit` 和不受沙箱限制的宿主机 `bash`，同时提供网络访问 |
+| 组合 | 对应用户显式开启的全部工具；`--allow-all` 也会启用 `write`/`edit` |
 
 给了 `--allow-write`、`--allow-bash` 或 `--trust-project` 却没有 `--workspace`，或者命令/路径为空时，客户端在联系模型前返回 2。`openWorkspace()` 失败、工作区是符号链接或不在 Linux 时也返回 2。没有工作区时不会导入工具模块；有工作区时只选择本轮授权的工厂，而不是加载 Pi 的整个工具集。
 
@@ -25,38 +26,40 @@ title: 工作区工具与权限隔离
 `prepareWorkspace()` 返回：
 
 ```ts
+type BashCommands = readonly string[] | "host";
+
 interface TurnWorkspace {
   root: FileHandle;
   tools: readonly AgentTool<any>[];
   write: boolean;
-  commands: readonly string[];
+  commands: BashCommands;
 }
 ```
 
-`rill model` 与 `rill task` 的任务阶段在本次调用中准备一次并在回合结束后关闭根目录描述符；`rill chat` 在启动时准备一份用于本地状态、工具列表和 `/status`，实际执行回合时运行时会在 `conversations.run()` 中按请求里的授权字段重新调用 `prepareWorkspace()`，得到当前真实工作区句柄。两项使用的路径和授权值相同。`write` 和 `commands` 保留在 `TurnWorkspace` 中，`/status` 的 `permissionSummary()` 和页脚据此显示 `Read-only`、`Write enabled`、`Bash allowed (...)` 以及紧凑的 `Write`、`Bash`、`MCP` 标签。
+`rill model` 与 `rill task` 的任务阶段在本次调用中准备一次并在回合结束后关闭根目录描述符；`rill chat` 在启动时准备一份用于本地状态、工具列表和 `/status`，实际执行回合时运行时会在 `conversations.run()` 中按请求里的授权字段重新调用 `prepareWorkspace()`，得到当前真实工作区句柄。两项使用的路径和授权值相同。`write` 和 `commands` 保留在 `TurnWorkspace` 中，`/status` 的 `permissionSummary()` 和页脚据此显示 `Read-only`、`Write enabled`、`Bash allowed (...)`、`Write enabled · Host Bash (unsandboxed, network enabled)` 以及紧凑的 `Write`、`Bash`、`Host Bash`、`MCP` 标签。`--allow-all` 把 `commands` 设为 `"host"`，并把 `write` 一并设为 `true`；其他情况下它仍是精确命令数组。
 
-工作区必须位于 `~/.rill` 之外：[`checkWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/auth.ts#L13-L18) 拒绝工作区等于或包含 `~/.rill`，否则本地密钥、会话和任务数据库会落在可读写甚至可执行 Bash 的工作区内。失败时会关闭刚打开的目录描述符。
+工作区必须位于 `~/.rill` 之外：[`checkWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/ai/src/auth.ts#L13-L18) 拒绝工作区等于或包含 `~/.rill`，否则本地密钥、会话和任务数据库会落在可读写甚至可执行 Bash 的工作区内。失败时会关闭刚打开的目录描述符。
 
-保存对话的 `Location` 使用工作区真实路径（[`workspacePath()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/execute.ts#L63-L65) 读取 `/proc/self/fd/<fd>` 的 `realpath`），所以从任意目录启动聊天或 `--session` 都能关联到同一工作区。工作区内容、工具结果和允许的命令列表都会发给所选模型供应商；目录和命令文本应当是愿意共享的，不能放密钥。`--allow-write` 授权整个工作区目录，提示词里要求只改某个文件不会缩小权限；模型也可能修改检查脚本，独立验证前应先检查文件内容。
+保存对话的 `Location` 使用工作区真实路径（[`workspacePath()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/execute.ts#L64-L66) 读取 `/proc/self/fd/<fd>` 的 `realpath`），所以从任意目录启动聊天或 `--session` 都能关联到同一工作区。工作区内容、工具结果和允许的命令列表都会发给所选模型供应商；目录和命令文本应当是愿意共享的，不能放密钥。`--allow-write` 授权整个工作区目录，提示词里要求只改某个文件不会缩小权限；模型也可能修改检查脚本，独立验证前应先检查文件内容。
 
-历史记录中的工具调用不代表当前授权。模型在恢复会话后仍可能请求 `write`，但只要本次调用或聊天启动没有相应授权，当前工具表里就没有它，工具循环会阻止该调用并返回配对的拒绝结果；聊天中的旧工具行显示为 `Tool write · Denied` 且文件不变。历史中也不会恢复旧的 MCP 工具或 Skill 正文。实际经过见 [事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/003-historical-tool-permission.md)。
+历史记录中的工具调用不代表当前授权。模型在恢复会话后仍可能请求 `write`，但只要本次调用或聊天启动没有相应授权，当前工具表里就没有它，工具循环会阻止该调用并返回配对的拒绝结果；聊天中的旧工具行显示为 `Tool write · Denied` 且文件不变。历史中也不会恢复旧的 MCP 工具或 Skill 正文。实际经过见 [事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/003-historical-tool-permission.md)。
 
 ## 2. 路径与文件的安全打开
 
-[`openWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/workspace.ts#L9-L12) 只接受 Linux，用 `open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)` 打开目录描述符，之后所有文件操作都相对这个描述符，而不是重新拼接宿主路径字符串。
+[`openWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/workspace.ts#L9-L12) 只接受 Linux，用 `open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)` 打开目录描述符，之后所有文件操作都相对这个描述符，而不是重新拼接宿主路径字符串。
 
-[`withFile()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/workspace.ts#L26-L55) 的核心做法：
+[`withFile()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/workspace.ts#L26-L55) 的核心做法：
 
 - 拒绝绝对路径、含 `..` 的路径、`file://` 前缀、`~/` 或单个 `~`、NUL、非良构 UTF-8 和空叶节点；路径必须是工作区相对路径。Rill 在把路径交给 Pi 之前先检查，因此 Pi 自己的路径展开或归一化不能绕过。
 - 从根描述符开始逐段打开目录，每段走 `/proc/self/fd/<fd>/<part>`，并用 `O_DIRECTORY | O_NOFOLLOW` 打开下一级描述符。即使中途有程序把父目录改名或换成符号链接，后续解析也不会跳出工作区。
 - 仅当 `createParents` 为真时创建缺失目录；创建发生在输入校验和取消检查之后，坏内容或已取消调用不会留下空目录。
 - 捕获文件系统错误时替换为不含宿主路径的通用消息，例如 `Denied. Check path and links.`、`File or directory does not exist.`，避免把宿主机路径发给模型。
 
-[`readFile()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/workspace.ts#L61-L71) 先 `lstat` 检查目标是普通文件且硬链接数为 1，再用 `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` 打开，并对打开的句柄再 `stat()` 检查一次。软链接、硬链接、目录和特殊文件都会被拒绝。文本读取要求大小不超过 8 MiB、不含 NUL，并严格 UTF-8 解码。
+[`readFile()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/workspace.ts#L61-L71) 先 `lstat` 检查目标是普通文件且硬链接数为 1，再用 `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` 打开，并对打开的句柄再 `stat()` 检查一次。软链接、硬链接、目录和特殊文件都会被拒绝。文本读取要求大小不超过 8 MiB、不含 NUL，并严格 UTF-8 解码。
 
 ## 3. `read`：Pi 选行，Rill 校验字节
 
-[`createReadTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/files.ts#L30-L58) 以 `piRead("/work")` 为基础，收紧三处：
+[`createReadTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/files.ts#L30-L58) 以 `piRead("/work")` 为基础，收紧三处：
 
 - 参数在 Pi Schema 上补 `additionalProperties: false`；`path` 非空相对路径；`offset`、`limit` 必须是不小于 1 的整数，可选字段的语义不变。
 - `constrainedSampling: false`，避免 Pi 的严格采样把省略的可选字段变成必填且接受 `null`，与 Rill 本地校验冲突（见第 7 节）。工具描述只接受 UTF-8 文本，不提供 Pi 默认的图片读取说明。
@@ -66,22 +69,22 @@ Pi 负责按 `offset`/`limit` 计行、生成截断提示和 `details.truncation
 
 ## 4. `write`：先校验，再原子替换，最后回读
 
-[`createWriteTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/files.ts#L60-L77) 使用 `piWrite(queueRoot(root))`，顺序有意安排为：
+[`createWriteTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/files.ts#L60-L77) 使用 `piWrite(queueRoot(root))`，顺序有意安排为：
 
 1. `checkText(input.content)` 检查内容是否为良构 UTF-8、是否含 NUL、是否超过 8 MiB；这一步在创建父目录之前。
 2. `withFile(root, input.path, true, signal, ...)` 打开或创建父目录并定位目标。
-3. 把 Pi 的 `mkdir` 替换为空操作（父目录已由固定描述符创建），把 `writeFile` 接到 Rill 的 [`writeText()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/workspace.ts#L135-L174)。`writeText()` 检查已存在的目标必须是普通单链接文件；在目标同目录创建随机临时文件 `.rill-<uuid>`（`wx`，`0600`）并写入内容；覆盖已有文件时保留原权限位。它支持可选的 [`WriteCallHooks`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/workspace.ts#L100-L117)：创建临时文件前 `intent` 传入预期内容、目标旧内容哈希（不存在为 `null`，不可读为 `"unreadable"`）和临时文件名；替换前 `beforeReplace` 检查本轮信号和任务状态；`rename` 并回读一致后 `saved`。普通回合不传钩子。
+3. 把 Pi 的 `mkdir` 替换为空操作（父目录已由固定描述符创建），把 `writeFile` 接到 Rill 的 [`writeText()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/workspace.ts#L135-L174)。`writeText()` 检查已存在的目标必须是普通单链接文件；在目标同目录创建随机临时文件 `.rill-<uuid>`（`wx`，`0600`）并写入内容；覆盖已有文件时保留原权限位。它支持可选的 [`WriteCallHooks`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/workspace.ts#L100-L117)：创建临时文件前 `intent` 传入预期内容、目标旧内容哈希（不存在为 `null`，不可读为 `"unreadable"`）和临时文件名；替换前 `beforeReplace` 检查本轮信号和任务状态；`rename` 并回读一致后 `saved`。普通回合不传钩子。
 4. 检查原文件是否在写入期间被替换：比较开始时的 `ino`、`ctimeNs` 和写完后的 `lstat` 结果，不一致就报 `File changed during write. Read it again.`，不覆盖并发修改。
 5. 再次检查取消信号，调用可选的 `beforeReplace`，然后用 `rename` 替换目标；失败时清理临时文件。
 6. 重新读取目标文件，确认内容与写入内容完全一致，否则报 `Could not verify the written file.`。
 
-Pi 自己还有基于 `realpath` 的变更队列键。Rill 不想让 Pi 在解析队列键时跟随工作区中的用户软链接，所以 [`queueRoot()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/files.ts#L11-L13) 返回 `/dev/null/rill-<fd>` 这样的虚拟路径：它位于非目录下，`realpath` 无法沿它跟随工作区链接；实际 I/O 只经过 `withFile` 固定的文件描述符。
+Pi 自己还有基于 `realpath` 的变更队列键。Rill 不想让 Pi 在解析队列键时跟随工作区中的用户软链接，所以 [`queueRoot()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/files.ts#L11-L13) 返回 `/dev/null/rill-<fd>` 这样的虚拟路径：它位于非目录下，`realpath` 无法沿它跟随工作区链接；实际 I/O 只经过 `withFile` 固定的文件描述符。
 
 这样正常失败不会留下半写文件，编辑冲突能在覆盖前发现，临时文件与目标同目录，重命名不会跨文件系统。已经打开旧文件的读者在替换后仍看到旧内容。写入成功只说明这次工具执行成功，后续工具失败不会自动回滚修改。
 
 ## 5. `edit`：在 Pi 应用修改前强制唯一字面匹配
 
-[`createEditTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/files.ts#L78-L120) 使用 `piEdit(queueRoot(root))`，参数包含 `path` 和非空 `edits` 数组，每项 `{ oldText, newText }`，要求 `path` 是相对路径、`edits` 至少一项、每项无额外字段、`oldText` 非空；`prepareArguments` 设为 `undefined`，不启用 Pi 的参数形式自动迁移。
+[`createEditTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/files.ts#L78-L120) 使用 `piEdit(queueRoot(root))`，参数包含 `path` 和非空 `edits` 数组，每项 `{ oldText, newText }`，要求 `path` 是相对路径、`edits` 至少一项、每项无额外字段、`oldText` 非空；`prepareArguments` 设为 `undefined`，不启用 Pi 的参数形式自动迁移。
 
 内容替换、diff 文本和 BOM 换行由 Pi 完成；Rill 在 `readFile` operation 中先做更严格检查：
 
@@ -92,23 +95,25 @@ Pi 自己还有基于 `realpath` 的变更队列键。Rill 不想让 Pi 在解�
 
 测试验证不相交的多个编辑针对原文件一次性计算并保留 BOM/混合换行；缺失、重叠、歧义或无变化的替换不改文件也不留临时文件；`intent` 钩子在失败编辑上运行而 `saved` 不运行。
 
-## 6. `bash`：精确命令与只读 Bubblewrap
+## 6. `bash`：精确命令、只读 Bubblewrap 与宿主机模式
 
-[`createBashTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/bash.ts#L54-L94) 以 `piBash("/work", { exposeSessionEnvironment: false })` 为基础，参数是 `{ command, timeout? }`：
+[`createBashTool`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/bash.ts#L76-L120) 以 `piBash("/work", { exposeSessionEnvironment: false })` 为基础，参数是 `{ command, timeout? }`：
 
-- `command` 非空，必须与某个 `--allow-bash` 授予的字符串完全相等；模型不能追加参数或 `&&`、管道等操作符。测试中 `"echo ok && echo more"` 会被拒绝。
+- 在默认的 `--allow-bash` 模式中，`command` 非空，必须与某个 `--allow-bash` 授予的字符串完全相等；模型不能追加参数或 `&&`、管道等操作符。测试中 `"echo ok && echo more"` 会被拒绝。在 `--allow-all` 模式中不做精确命令匹配，`allowed` 为 `undefined`，任何命令都进入宿主机执行。
 - `timeout` 可选，必须大于 0 且不超过 60 秒，默认 30 秒；Schema 上限和 operation 内都会检查。
 - `constrainedSampling: false`，原因与 `read` 相同。
-- 工具描述替换了 Pi 的“超长输出保存到临时文件”说明，改为 `Output stays in memory.`，并附加只读工作区和全部已授权命令列表。
+- 工具描述替换了 Pi 的“超长输出保存到临时文件”说明，改为 `Output stays in memory.`，并附加当前 Bash 权限说明：默认模式列出只读工作区和全部已授权命令；宿主机模式明确说明命令直接从工作区运行，拥有宿主机文件系统和网络访问。
+- 权限字段 `commands` 只能是命令数组或 `"host"`；其他值会立即报错 `Unknown Bash permission. Restart chat.`。
 
-执行时 Pi 调用 Rill operation 的 `exec(command, _cwd, { onData, timeout, signal })`。该 operation 先检查命令在允许集合中、超时在范围内，然后调用 `runSandbox()`：
+执行时 Pi 调用 Rill operation 的 `exec(command, _cwd, { onData, timeout, signal })`。该 operation 先检查精确命令集合（仅默认模式）和超时范围，再调用 [`runCommand()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/bash.ts#L47-L74)：
 
-- 通过 `spawn("/usr/bin/bwrap", ...)` 启动 Bubblewrap，把工作区目录描述符作为 fd 3 传入并挂载为 `/work`。
-- 内存中最多保留 `DEFAULT_MAX_BYTES * 2`，超过后只留下最后 50 KiB 并标记 `dropped`；最后交给 Pi 的 `truncateTail` 得到最终输出。
-- 超时或取消都向子进程发送 `SIGKILL`；非零退出把 `exitCode` 交给 Pi。
-- Bubblewrap 不存在或命名空间不可用时抛出 `Could not start Bubblewrap...`，不会在宿主机上直接运行命令。
+- **内存中的有界输出**：两种模式共用同一条滚动尾部，最多保留 `DEFAULT_MAX_BYTES * 2`，超过后只留下最后 50 KiB 并标记 `dropped`；最后交给 Pi 的 `truncateTail` 得到最终输出。Rill 不把无界输出交给 Pi 写宿主机临时文件。
+- **沙箱模式** 调用 [`runSandbox()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/bash.ts#L10-L45)，通过 `spawn("/usr/bin/bwrap", ...)` 启动 Bubblewrap，把工作区目录描述符作为 fd 3 传入并挂载为 `/work`。
+- **宿主机模式** 调用 `createLocalBashOperations({ shellPath: "/bin/bash" })`，把 `/proc/self/fd/<root.fd>` 作为起始目录，继承 `process.env`，不经过 Bubblewrap，也不限制工作区外路径或网络。工作区目录描述符只决定起始目录，不再构成文件系统边界。
 
-Bubblewrap 参数体现这条边界：
+两种模式中，超时或取消都会终止子进程；非零退出把 `exitCode` 交给 Pi。Bubblewrap 不存在或命名空间不可用时抛出 `Could not start Bubblewrap...`，不会改用宿主机执行。
+
+Bubblewrap 参数体现默认沙箱边界：
 
 | 参数 | 作用 |
 |---|---|
@@ -126,6 +131,8 @@ Rill 把有界尾部通过 `onData` 交给 Pi，而不是让 Pi 处理无界输�
 
 :::warning 授权脚本的含义
 `--allow-bash` 授权的是整条命令。脚本、解释器或构建工具可能加载工作区中被模型修改过的文件；批准 `node check.js` 或 `pytest` 也批准了它加载的代码。只应授予可信的检查命令，尤其是在模型可写工作区时。`rill chat` 的授权覆盖整个进程的所有回合，退出即失效。
+
+`--allow-all` 的危险范围更大：命令以运行时的操作系统用户身份执行，可以读取凭据、访问网络、修改工作区外的文件；以 root 运行运行时就是以 root 执行。Bash 继承运行时环境，自动启动器只在拉起运行时进程时过滤名称以 `API_KEY`、`TOKEN`、`SECRET`、`PASSWORD` 结尾的变量，这不能阻止命令读取其他文件中的凭据。`--workspace` 对 `read`/`write`/`edit` 的文件描述符边界仍然有效，但 Bash 不遵守它。只在可信输入下使用 `--allow-all`，且它只属于本次聊天启动，恢复会话不会恢复它。
 :::
 
 ## 7. 可选参数回归：严格采样与本地 Schema 不一致
@@ -145,7 +152,7 @@ sequenceDiagram
     participant D as Pi Durable
     participant P as pi-coding-agent 工厂
     participant F as /proc/self/fd 文件操作
-    participant B as Bubblewrap /work
+    participant B as Bubblewrap 沙箱 / 宿主机 Bash
     U->>C: --workspace DIR --allow-write --allow-bash CMD
     C->>W: prepareWorkspace(DIR, write, commands)
     W->>W: 打开目录描述符并拒绝工作区等于或包含 ~/.rill
@@ -159,7 +166,7 @@ sequenceDiagram
     D->>P: 派发 toolCall
     P->>F: 校验路径后读取或原子写入
     F-->>P: 工具结果或错误
-    P->>B: 只执行精确授权命令
+    P->>B: 执行精确授权命令（沙箱）或全部命令（--allow-all）
     B-->>P: 限长尾部输出与退出码
     P-->>D: 结果配对回 toolCallId
     D-->>CV: 生成下一轮或提交完成
@@ -169,13 +176,13 @@ sequenceDiagram
 
 ## 9. 自己阅读与实验
 
-- [execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/execute.ts#L14-L78)：`TurnWorkspace`、`workspacePath()`、`prepareWorkspace()` 和 `checkWorkspace()`。
-- [workspace.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/workspace.ts#L9-L174)：`openWorkspace`、`withFile`、`readFile`、`writeText` 与 `WriteCallHooks`。
-- [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/files.ts#L11-L120) 和 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/src/bash.ts#L7-L94)：`queueRoot`、Pi operations 覆盖、Bubblewrap 参数和输出、取消处理。
-- [tools.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/tools/test/tools.test.ts)：真实临时目录、链接、硬链接、Bubblewrap、后台管道占用、并发修改、原子替换和写入钩子。
-- [model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/test/model.test.ts) 与 [chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/chat-work.test.ts)：从真实 CLI/终端验证 `write → read → edit → read → bash`、拒绝、失败退出码、取消不重放和授权恢复边界。
+- [execute.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/execute.ts#L15-L79)：`TurnWorkspace`、`workspacePath()`、`prepareWorkspace()` 和 `checkWorkspace()`。
+- [workspace.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/workspace.ts#L9-L174)：`openWorkspace`、`withFile`、`readFile`、`writeText` 与 `WriteCallHooks`。
+- [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/files.ts#L11-L120) 和 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/src/bash.ts#L8-L120)：`queueRoot`、Pi operations 覆盖、`BashCommands`、Bubblewrap 与宿主机执行分支、输出和取消处理。
+- [tools.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/tools/test/tools.test.ts)：真实临时目录、链接、硬链接、Bubblewrap、后台管道占用、并发修改、原子替换和写入钩子。宿主机 `--allow-all` 路径由 `chat-work.test.ts` 的 tmux 集成测试确认网络访问和跨出工作区写入。
+- [model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/ai/test/model.test.ts) 与 [chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/chat-work.test.ts)：从真实 CLI/终端验证 `write → read → edit → read → bash`、拒绝、失败退出码、取消不重放、授权恢复边界，以及 `--allow-all` 的宿主机网络访问和恢复后不继承授权。
 - [保存的任务与崩溃恢复](./saved-tasks.md)：看 `WriteCallHooks` 和 Bash 意图如何成为恢复判断的证据。
-- [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/002-optional-tool-arguments.md)、[事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/003-historical-tool-permission.md) 和 [事故 011](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/011-task-shell-intent.md)：可选参数、历史权限和 Bash 意图的真实教训。
+- [事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/002-optional-tool-arguments.md)、[事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/003-historical-tool-permission.md) 和 [事故 011](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/011-task-shell-intent.md)：可选参数、历史权限和 Bash 意图的真实教训。
 
 思考题：
 

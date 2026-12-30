@@ -2,13 +2,13 @@
 title: 会话保存与恢复
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
 `./rill model` 默认不读取历史，也不留下记录；传入 `--new-session` 后，Rill 把这段对话保存进共享的 `~/.rill/runtime.sqlite`，之后在同一个工作目录用 `--session ID` 继续；`rill chat` 会自动打开该工作区的默认保存对话。保存会话由常驻的本地运行时和一个 Pi Durable `Harness` 管理：客户端通过 Unix socket 使用共享数据库，当前会话和任务不再使用按会话 JSONL 文件和跨进程文件锁。本页从启动器、本地运行时和 socket 协议读到 `conversation.ts` 的会话打开、历史投影、模型选择、回合提交、用量恢复和旧记录归档；预算与压缩细节见[上下文预算与压缩](./context-compaction.md)，后台任务见[后台任务、工作线与委派](./background-tasks.md)。
 
 ## 1. 命令行入口与本地运行时
 
-[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/terminal.ts#L15-L120) 解析三个会话选项：
+[terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/terminal.ts#L15-L120) 解析三个会话选项：
 
 - `--new-session`：创建并保存一段新对话；
 - `--session ID`：恢复一个已有对话，ID 是当前运行时的数值 ID；
@@ -16,25 +16,25 @@ title: 会话保存与恢复
 
 `--new-session` 和 `--session` 不能同时使用；`--list-sessions` 不能和位置参数或其他选项混用。`--list-sessions` 在创建 `piAdapter()` 和准备密钥之前调用 `call("list", [{ cwd: process.cwd() }])`，因此不需要 API 密钥。清单不输出提示词内容。
 
-不带会话参数时，[`runTurn()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-client.ts#L93-L118) 在客户端进程里用 `MemoryStorage` 打开同一套 `openConversations()`，回合结束后关闭 Harness，`finish` 事件中的 `sessionId` 被剥掉，不会留下 Durable 记录。带 `--new-session`、`--session`，以及 `rill chat` 和 `rill task`，都通过 `~/.rill/runtime.sock` 调用常驻运行时。
+不带会话参数时，[`runTurn()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/runtime-client.ts#L93-L118) 在客户端进程里用 `MemoryStorage` 打开同一套 `openConversations()`，回合结束后关闭 Harness，`finish` 事件中的 `sessionId` 被剥掉，不会留下 Durable 记录。带 `--new-session`、`--session`，以及 `rill chat` 和 `rill task`，都通过 `~/.rill/runtime.sock` 调用常驻运行时。
 
 ### 启动器与进程锁
 
-[rill](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/rill#L11-L28) 的 `runtime` 子命令有两种用法：
+[rill](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/rill#L11-L28) 的 `runtime` 子命令有两种用法：
 
-- `./rill runtime` 在前台运行 [runtime-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-server.ts#L105-L224)，可以直接看到启动错误；
-- `./rill runtime stop` 通过 [runtime-client.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-client.ts#L76) 发送 `stop` 请求，不自动启动新进程。
+- `./rill runtime` 在前台运行 [runtime-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/runtime-server.ts#L105-L224)，可以直接看到启动错误；
+- `./rill runtime stop` 通过 [runtime-client.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/runtime-client.ts#L76) 发送 `stop` 请求，不自动启动新进程。
 
-客户端第一次调用时，[`request()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-client.ts#L21-L69) 连接 socket；如果遇到 `ENOENT` 或 `ECONNREFUSED`，就启动一个 `detached: true` 的 Node 进程运行 `runtime-server.ts`。子进程的环境变量会删去名称以 `API_KEY`、`TOKEN`、`SECRET` 或 `PASSWORD` 结尾的项，因此自动启动的运行时不会从环境继承供应商密钥；密钥由客户端随本次请求发送，只留在运行时内存中。客户端最多尝试连接 100 次（间隔 50 ms）；仍连不上就提示运行 `./rill runtime` 查看启动错误。另一个启动器可能已经拿到锁并正在打开数据库，客户端会继续重试。
+客户端第一次调用时，[`request()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/runtime-client.ts#L21-L69) 连接 socket；如果遇到 `ENOENT` 或 `ECONNREFUSED`，就启动一个 `detached: true` 的 Node 进程运行 `runtime-server.ts`。子进程的环境变量会删去名称以 `API_KEY`、`TOKEN`、`SECRET` 或 `PASSWORD` 结尾的项，因此自动启动的运行时不会从环境继承供应商密钥；密钥由客户端随本次请求发送，只留在运行时内存中。客户端最多尝试连接 100 次（间隔 50 ms）；仍连不上就提示运行 `./rill runtime` 查看启动错误。另一个启动器可能已经拿到锁并正在打开数据库，客户端会继续重试。
 
-[runtime-path.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-path.ts#L6-L20) 要求 `~/.rill` 本身或最近的已存在父目录没有符号链接，创建 `~/.rill` 时使用 `0700`，并检查所有者、目录类型和权限；返回 `database: runtime.sqlite`、`lock: runtime.lock`、`socket: runtime.sock`。
+[runtime-path.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/runtime-path.ts#L6-L20) 要求 `~/.rill` 本身或最近的已存在父目录没有符号链接，创建 `~/.rill` 时使用 `0700`，并检查所有者、目录类型和权限；返回 `database: runtime.sqlite`、`lock: runtime.lock`、`socket: runtime.sock`。
 
 运行时的启动顺序：
 
 1. 设置 `umask(077)`，检查 `runtime.lock` 是私有的单硬链接普通文件；用 `/usr/bin/flock -n` 辅助进程对锁文件加独占锁。已有另一个运行时持锁时安静退出（锁冲突以退出码 1 返回）；缺少 util-linux `flock` 时报错。
 2. 检查 `runtime.sqlite` 和可能存在的 `-wal`、`-shm`、`-journal` 文件：必须是当前用户所有、单硬链接、非链接、权限不向组和其他用户开放。
 3. 如果 `runtime.sock` 已存在且是当前用户的 socket，删除陈旧路径；若是普通文件或其他所有者，拒绝启动。
-4. 调用 [`openRuntime()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-server.ts#L17-L48) 打开 SQLite 存储、`openConversations()` 和 `rill-tasks` extension，执行恢复检查后调用 `harness.resume()`，再监听 socket。
+4. 调用 [`openRuntime()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/runtime-server.ts#L17-L48) 打开 SQLite 存储、`openConversations()` 和 `rill-tasks` extension，执行恢复检查后调用 `harness.resume()`，再监听 socket。
 5. 收到 `SIGINT`/`SIGTERM` 或 `stop` 请求时停止监听、销毁连接、等待正在处理的请求、关闭 Harness、释放锁。锁保持到 SQLite 关闭。
 
 只有单个运行时进程持有唯一的可写 Harness，所有客户端共享这个连接，因此会话和任务不需要各自维护文件锁；`~/.rill/auth.json` 的原子更新由 `auth.ts` 使用 `proper-lockfile`。
@@ -49,11 +49,11 @@ title: 会话保存与恢复
 - 连接建立后，客户端可以发送纯文本行 `cancel`，服务端中止该连接的 `AbortController`；socket 关闭也会中止。运行中的回合、任务或 `activity` 查询都与这个信号关联。
 - 单条消息和累计未处理数据都有 8 MiB 上限，超出则断开。
 
-[`operations()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/src/runtime-server.ts#L53-L100) 暴露的操作包括：`list`、`read`、`main`、`turn`、`createTask`、`dispatchTask`、`activity`、`resumeWorker`、`resumeChatTask`、`chatTask`、`listTasks`、`listChatTasks`、`readTask`、`cancelTask`、`runTask`。每个连接的 `emit` 只把事件送给发起请求的客户端。
+[`operations()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/src/runtime-server.ts#L53-L100) 暴露的操作包括：`list`、`read`、`main`、`turn`、`createTask`、`dispatchTask`、`activity`、`resumeWorker`、`resumeChatTask`、`chatTask`、`listTasks`、`listChatTasks`、`readTask`、`cancelTask`、`runTask`。每个连接的 `emit` 只把事件送给发起请求的客户端。
 
 ## 2. 会话、位置与打开规则
 
-[`openConversations()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L114-L626) 在 [`Durable.open()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L201-L206) 中配置：
+[`openConversations()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L115-L627) 在 [`Durable.open()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L202-L207) 中配置：
 
 - 扩展列表为空，回合开始时临时安装并卸载 `rill-turn-*` extension；
 - `toolExecution: "sequential"`，工具按模型给出的顺序执行；
@@ -61,32 +61,32 @@ title: 会话保存与恢复
 - 重试关闭、`stream.maxRetries: 0`；
 - 原生压缩开启，`backgroundTokens: 0`，不在后台自行发起压缩。
 
-每个会话有一个 [`Location`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L34-L36) 文档：`{ cwd, workspace, role, created }`，角色是 `main`、`chat` 或 `worker`。`setLocation()` 同时调用 `configure(tx, id, { cwd: workspace ?? cwd, extensions: [] })`，告诉 Durable 该会话的工作目录。
+每个会话有一个 [`Location`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L35-L37) 文档：`{ cwd, workspace, role, created }`，角色是 `main`、`chat` 或 `worker`。`setLocation()` 同时调用 `configure(tx, id, { cwd: workspace ?? cwd, extensions: [] })`，告诉 Durable 该会话的工作目录。
 
-[`open(location, fresh)`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L251-L279) 决定打开哪个会话：
+[`open(location, fresh)`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L252-L280) 决定打开哪个会话：
 
 1. 如果 `fresh` 为真（`rill model --new-session` 或聊天 `/new`），创建新的 `ownerless` conversation，并在 `Location` 中写入当前位置，角色为 `chat`。
 2. 否则先看根会话 `harness.root()` 的 `Location`。根会话还没有位置时，把当前 `cwd`/`workspace` 绑定为 `main` 并返回根会话；位置正好相同时直接返回根会话。第二个不同工作区首次打开时，会再检查 `WorkspaceConversations` 文档（`kind: "rill.workspaces"`），为 `[cwd, workspace]` 分配并记住一个独立、稳定的角色 `chat` 会话。
 3. 这个规则使第一个启动默认聊天的位置成为主对话，其他工作区各有自己的默认对话；`/new` 每次开启全新对话，但当前进程的模型覆盖继续生效。
 
-[`find(id, location)`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L240-L249) 用于 `--session`、`/resume` 和聊天中的任务操作：
+[`find(id, location)`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L241-L250) 用于 `--session`、`/resume` 和聊天中的任务操作：
 
 - 归档的 36 位 UUID 会话 ID 会直接得到 `This JSONL session is archived. See the CLI guide for read-only access.`；
 - 其他 ID 必须匹配 `^[1-9][0-9]*$` 且是安全整数，然后通过 `nativeId()` 转成数字；
 - 目标必须存在 `Location`、角色不是 `worker`，且位置与当前请求匹配。`sameLocation()` 比较 `saved.cwd === (location.cwd ?? process.cwd())`，并要求当请求给了 `workspace` 时 `saved.workspace ?? saved.cwd === location.workspace`。所以不同工作区或 worker 会话都不能用普通会话 ID 打开；worker 只能通过任务命令查看。
 - 未知、位置不符或 worker 会话都返回统一的 `Unknown conversation in this directory and workspace.`。
 
-[`list(location)`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L281-L298) 分页扫描 `tx.scanConversations()`，跳过没有位置、位置不符和 worker 会话；每条用 `view()` 计算消息数，用最新条目中的消息时间（没有则用位置创建时间）生成 `modified`，按时间倒序返回 `{ id, modified, messageCount }`。`id` 是字符串形式的数值 ID。
+[`list(location)`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L282-L299) 分页扫描 `tx.scanConversations()`，跳过没有位置、位置不符和 worker 会话；每条用 `view()` 计算消息数，用最新条目中的消息时间（没有则用位置创建时间）生成 `modified`，按时间倒序返回 `{ id, modified, messageCount }`。`id` 是字符串形式的数值 ID。
 
 ### 归档的旧会话
 
-当前版本不读取 `~/.rill/sessions` 或 `RILL_SESSION_DIR` 中的 JSONL 会话，也不会把旧 UUID 会话自动导入共享数据库。旧文件可以作为文本复制查看；当前运行时遇到 UUID 会提示已归档。类似地，旧 `~/.rill/tasks` 下的按任务 `.jsonl`/`.sqlite` 只作为 `legacy` 列表保留，并阻止新任务复用其中的 request ID，详见[保存的任务与崩溃恢复](./saved-tasks.md)和[历史记录](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/cli.md#historical-records)。
+当前版本不读取 `~/.rill/sessions` 或 `RILL_SESSION_DIR` 中的 JSONL 会话，也不会把旧 UUID 会话自动导入共享数据库。旧文件可以作为文本复制查看；当前运行时遇到 UUID 会提示已归档。类似地，旧 `~/.rill/tasks` 下的按任务 `.jsonl`/`.sqlite` 只作为 `legacy` 列表保留，并阻止新任务复用其中的 request ID，详见[保存的任务与崩溃恢复](./saved-tasks.md)和[历史记录](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/cli.md#historical-records)。
 
 ## 3. 一次保存对话回合
 
 ### 模型、密钥与权限
 
-[`run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L300-L623) 开始时先在内存的 `busy` 集合中检查该会话是否已有回合并占位；同一会话同时只运行一个回合，第二个请求得到 `This conversation already has a running turn.`。客户端提供的 `expectedProvider` 不为 `undefined` 时，若会话保存的供应商与之不同，返回 `The saved conversation changed provider. Use /resume before sending again.`，这是聊天在另一个进程切换供应商后的保护。
+[`run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L301-L624) 开始时先在内存的 `busy` 集合中检查该会话是否已有回合并占位；同一会话同时只运行一个回合，第二个请求得到 `This conversation already has a running turn.`。客户端提供的 `expectedProvider` 不为 `undefined` 时，若会话保存的供应商与之不同，返回 `The saved conversation changed provider. Use /resume before sending again.`，这是聊天在另一个进程切换供应商后的保护。
 
 任务与普通回合的选择模型规则不同：
 
@@ -118,7 +118,7 @@ title: 会话保存与恢复
 
 ### 视图与恢复的上一回合统计
 
-[`view()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L208-L238) 从 Durable 重建界面和统计：
+[`view()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L209-L239) 从 Durable 重建界面和统计：
 
 - `conversation.context()` 返回有效历史和压缩头。若头部是 `CompactionEntry`，`summary` 取该压缩条目的摘要文本；`messages` 来自不含压缩头的条目投影，过滤 `system` 消息。
 - 最后一个用户消息之后的 assistant 和 toolResult 消息构成当前回放；assistant 回复的用量求和，再加上 `SummaryUsage` 中属于最后一个含用户消息条目的摘要调用用量，得到 `usage` 和 `modelCalls`。
@@ -139,11 +139,11 @@ title: 会话保存与恢复
 
 相关自动测试：
 
-- [packages/agent/test/session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/test/session.test.ts)（1 个测试）：在 `MemoryStorage` 上直接验证主会话稳定、不同工作区有独立默认会话、`/new` 获得全新会话。
-- [packages/agent/test/execute.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/test/execute.test.ts)（1 个测试）：验证原生生成流式输出，并在 `finish` 事件之前把回复保存进会话。
-- [packages/cli/test/chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/chat.test.ts)、[chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/chat-work.test.ts)、[providers.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/providers.test.ts)：通过真实启动器、脚本化网络和 tmux 验证跨进程恢复、模型切换、供应商变更保护、并发客户端、上下文状态恢复、终端模式和密钥存储。
-- [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/resources-cli.test.ts)：验证 headless 保存会话中的项目指令、Skill、压缩和“长度截断的工具片段不进入下一请求”的回归。
-- [packages/cli/test/task.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/task.test.ts) 与 [worker.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/worker.test.ts)：验证共享数据库中任务准入、worker transcript、结果条目和密钥不落盘。
+- [packages/agent/test/session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/test/session.test.ts)（1 个测试）：在 `MemoryStorage` 上直接验证主会话稳定、不同工作区有独立默认会话、`/new` 获得全新会话。
+- [packages/agent/test/execute.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/test/execute.test.ts)（1 个测试）：验证原生生成流式输出，并在 `finish` 事件之前把回复保存进会话。
+- [packages/cli/test/chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/chat.test.ts)、[chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/chat-work.test.ts)、[providers.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/providers.test.ts)：通过真实启动器、脚本化网络和 tmux 验证跨进程恢复、模型切换、供应商变更保护、并发客户端、上下文状态恢复、终端模式和密钥存储。
+- [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/resources-cli.test.ts)：验证 headless 保存会话中的项目指令、Skill、压缩和“长度截断的工具片段不进入下一请求”的回归。
+- [packages/cli/test/task.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/task.test.ts) 与 [worker.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/worker.test.ts)：验证共享数据库中任务准入、worker transcript、结果条目和密钥不落盘。
 
 自己实验时，用临时 `HOME` 观察共享数据库和运行时：
 

@@ -2,7 +2,7 @@
 title: 本地 MCP 工具
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
 `rill model`、`rill chat` 和保存任务通过一个显式配置的本地 stdio MCP 服务器调用外部工具。Rill 不自动发现服务器，也不从保存对话恢复授权：启动或本次 attempt 传入 `--mcp-config FILE` 才会启动一个进程，配置中的 `allowedTools` 精确列出允许暴露给模型的服务器工具名。本页从配置校验、协议连接、工具适配读到回合结束、未知结果和测试；Skills 与项目指令见[项目指令与 Skills](./project-instructions-and-skills.md)，后台 worker 的 MCP 继承和等待见[后台任务、工作线与委派](./background-tasks.md)。
 
@@ -12,7 +12,7 @@ MCP 服务器以当前用户账号运行，**位于工作区文件工具和 Bubb
 
 ## 1. 为什么用 Pi 的 MCP 客户端
 
-[packages/agent/src/mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/mcp.ts) 使用 `@earendil-works/pi-mcp` 的公开导出处理协议和进程生命周期：`McpClient`、`StdioTransport`、配置校验辅助函数、`createMcpToolName`、`normalizeMcpInputSchema`、`isMcpInputSchemaDeclarable`、`limitMcpContent` 和 `STATELESS_PROTOCOL_VERSION`。Rill 自己保留：
+[packages/agent/src/mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/mcp.ts) 使用 `@earendil-works/pi-mcp` 的公开导出处理协议和进程生命周期：`McpClient`、`StdioTransport`、配置校验辅助函数、`createMcpToolName`、`normalizeMcpInputSchema`、`isMcpInputSchemaDeclarable`、`limitMcpContent` 和 `STATELESS_PROTOCOL_VERSION`。Rill 自己保留：
 
 - 配置信任与严格字段限制（只允许一个本地 stdio 服务器和一组显式工具名）；
 - 发现和调用超时、分页与数量上限；
@@ -24,7 +24,7 @@ Rill 不安装 roots、sampling、permission 或 elicitation 处理器；服务�
 
 ## 2. 配置：`readMcpConfig()`
 
-[`readMcpConfig()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/mcp.ts#L27-L59) 只在传入 `--mcp-config` 时读取文件。它要求：
+[`readMcpConfig()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/mcp.ts#L27-L59) 只在传入 `--mcp-config` 时读取文件。它要求：
 
 - 路径是绝对路径，并作为普通文件打开：不带 `O_FOLLOW`，`lstat` 检查不是符号链接、是普通文件且硬链接数为 1，大小不超过 32 KiB；
 - 顶层 JSON 只有一个 `mcpServers` 字段，其中恰好一个服务器；
@@ -55,7 +55,7 @@ Rill 不会展开环境变量、复制供应商 API 密钥、安装包或拼接 
 
 ## 3. 连接与发现：`connectMcp()`
 
-[`connectMcp()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/mcp.ts#L147-L216) 每个回合创建一个新进程，不跨回合复用：
+[`connectMcp()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/mcp.ts#L147-L216) 每个回合创建一个新进程，不跨回合复用：
 
 1. 创建 `McpClient`（`name: "rill"`、真实包版本、连接超时 5 秒、请求超时 65 秒）和 `StdioTransport`（单条消息上限 256 KiB、stderr 最多保留 4 KiB、关闭超时 500 毫秒）。
 2. 用 `AbortSignal.any([signal, AbortSignal.timeout(5000)])` 给**连接和工具发现**共用一个 5 秒截止时间；传输错误或截止时间到达时立即关闭客户端。
@@ -64,13 +64,13 @@ Rill 不会展开环境变量、复制供应商 API 密钥、安装包或拼接 
 5. 检查连接仍为 `connected`、工具总数不超过 128、目录中没有重复的服务器工具名。
 6. 按 `allowedTools` 的顺序逐个查找工具，通过 `createMcpToolName(server, original, taken)` 生成模型可见的安全别名并去重。缺少授权工具、别名冲突、描述不是字符串、输入 Schema 不是对象、包含 Rill 不支持的约束、标记为 `taskSupport: "required"`，或单个授权工具声明 JSON 超过 8 KiB 时，整次连接失败，前一个工具也不会留给模型。
 
-`McpStatus`（[mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/mcp.ts#L100-L105)）在连接过程中通过回调发出：`state` 从 `connecting` 变为 `connected` 或 `failed`，正常关闭后变为 `closed`；`tools` 记录模型别名和服务器原名的对应关系。[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L364-L370) 把每次状态变化转成 `{ type: "mcp", status, declarations }` 事件，供聊天页脚权限标签、`/status`、上下文估算和模型声明更新使用。连接失败且未取消时，`run()` 发出 `setupFailure()` 的 `finish` 报告，`reason: "error"`，`modelCalls: 0`。
+`McpStatus`（[mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/mcp.ts#L100-L105)）在连接过程中通过回调发出：`state` 从 `connecting` 变为 `connected` 或 `failed`，正常关闭后变为 `closed`；`tools` 记录模型别名和服务器原名的对应关系。[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L365-L371) 把每次状态变化转成 `{ type: "mcp", status, declarations }` 事件，供聊天页脚权限标签、`/status`、上下文估算和模型声明更新使用。连接失败且未取消时，`run()` 发出 `setupFailure()` 的 `finish` 报告，`reason: "error"`，`modelCalls: 0`。
 
 ## 4. Schema 子集与工具适配
 
 ### 4.1 支持的输入 Schema
 
-`normalizeMcpInputSchema()` 先补齐缺失的对象默认值，`isMcpInputSchemaDeclarable()` 检查属性名是否可声明；随后 [`supportedSchema()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/mcp.ts#L62-L98) 拒绝 `pi-schema` 会忽略的未知关键字，确保声明给供应商的 Schema 与本地校验一致：
+`normalizeMcpInputSchema()` 先补齐缺失的对象默认值，`isMcpInputSchemaDeclarable()` 检查属性名是否可声明；随后 [`supportedSchema()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/mcp.ts#L62-L98) 拒绝 `pi-schema` 会忽略的未知关键字，确保声明给供应商的 Schema 与本地校验一致：
 
 - 根节点和嵌套对象：`type`、`description`、`title`、`properties`、`required`、布尔 `additionalProperties`；
 - 数组：`items`、`minItems`、`maxItems`；
@@ -83,7 +83,7 @@ Rill 不会展开环境变量、复制供应商 API 密钥、安装包或拼接 
 
 ### 4.2 `adapt()`：模型看到的工具
 
-[`adapt()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/mcp.ts#L107-L145) 把每个授权工具包装成 Rill 的 `AgentTool`：
+[`adapt()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/mcp.ts#L107-L145) 把每个授权工具包装成 Rill 的 `AgentTool`：
 
 - `name` 是 Pi 生成的别名（测试中为 `mcp__demo__lookup`），`label` 是 `server/original`。
 - `constrainedSampling: false`、`replay: "never"`：不启用 Pi 严格采样，并声明该调用不应自动重放。对话适配器把它再包装成 Durable 工具时统一使用 `replay: "unsafe"`，因此重启后也不会自动执行未完成的 MCP 调用。
@@ -127,7 +127,7 @@ cd /root/Code/rill-agent
 node --test packages/cli/test/mcp.test.ts
 ```
 
-[packages/cli/test/mcp.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/mcp.test.ts) 有 8 个测试，配合 [mcp-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/mcp-server.ts) 的真实 stdio 服务器（使用开发依赖 `@modelcontextprotocol/sdk`）和 [mcp-fixture.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/mcp-fixture.ts) 验证：
+[packages/cli/test/mcp.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/mcp.test.ts) 有 8 个测试，配合 [mcp-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/mcp-server.ts) 的真实 stdio 服务器（使用开发依赖 `@modelcontextprotocol/sdk`）和 [mcp-fixture.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/mcp-fixture.ts) 验证：
 
 - 配置必须显式、单服务器、绝对命令、非空且唯一的精确工具名，非法配置在联系模型前返回 2；
 - 分页发现、名字过滤与缩短、别名去重、环境只包含少量固定变量、目录项中的未授权工具不进入模型、恢复会话时不带 `--mcp-config` 只剩 `echo` 且旧调用被拒绝，所有子进程在测试结束时退出；
@@ -137,7 +137,7 @@ node --test packages/cli/test/mcp.test.ts
 - MCP 工具声明和结果都计入输入预算（包括很小的窗口）；
 - 超时、协议错误、卡死的 `wait` 调用和丢失回复的 `lost` 场景都返回 `Outcome unknown` 且不会重试，已发生的副作用保留一次；聊天显示取消和恢复，后续同会话还能执行另一次调用。
 
-[worker.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/worker.test.ts) 另外验证后台 worker 的 MCP 丢失回复在运行时重启后保持未知且只记录一次效果。真实模型测试 [mcp.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/mcp.live.ts) 需要 `OPENCODE_GO_API_KEY`，不在 `npm test` 中自动运行；当前提交只做离线测试，未重新运行实时 MCP。
+[worker.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/worker.test.ts) 另外验证后台 worker 的 MCP 丢失回复在运行时重启后保持未知且只记录一次效果。真实模型测试 [mcp.live.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/mcp.live.ts) 需要 `OPENCODE_GO_API_KEY`，不在 `npm test` 中自动运行；当前提交只做离线测试，未重新运行实时 MCP。
 
 自己实验时，可以用只包含合成工具的本地服务器测试 `/mcp` 和状态栏；务必确认 `command`、`args`、`env` 是你控制的程序，并观察失败调用后是否确实需要先检查服务器端状态再重试。
 

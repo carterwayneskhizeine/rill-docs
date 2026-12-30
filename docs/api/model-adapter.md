@@ -2,7 +2,7 @@
 title: ModelAdapter
 ---
 
-源码：[`packages/ai/src/model.ts` @ `6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/model.ts#L1-L57)，实现见 [`packages/ai/src/pi-model.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/pi-model.ts#L8-L59)，本地密钥存储与显示掩码见 [`packages/ai/src/auth.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/auth.ts)。
+源码：[`packages/ai/src/model.ts` @ `db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/ai/src/model.ts#L1-L57)，实现见 [`packages/ai/src/pi-model.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/ai/src/pi-model.ts#L8-L59)，本地密钥存储与显示掩码见 [`packages/ai/src/auth.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/ai/src/auth.ts)。
 
 ## 类型
 
@@ -57,11 +57,11 @@ interface ModelAdapter {
 
 ## 当前用法：客户端目录与独立请求
 
-主对话回合现在由共享对话适配器 [`conversation.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts) 通过 Pi Durable 和 `builtinModels()` 直接运行：Durable 选择模型并调用被 Rill 替换的 `streamSimple` / `completeSimple`，Rill 用 `sessionId` 找到当前内存 launch，绑定密钥、预算、系统提示词、事件和错误脱敏。`ModelAdapter.open()` 不负责这个主回合循环，它仍用于：
+主对话回合现在由共享对话适配器 [`conversation.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts) 通过 Pi Durable 和 `builtinModels()` 直接运行：Durable 选择模型并调用被 Rill 替换的 `streamSimple` / `completeSimple`，Rill 用 `sessionId` 找到当前内存 launch，绑定密钥、预算、系统提示词、事件和错误脱敏。`ModelAdapter.open()` 不负责这个主回合循环，它仍用于：
 
 - **命令行与聊天目录**：`rill model --list` 和聊天 `/model` 用 `list()` 列出所有内置 `provider/id`，用 `capabilities()` 读取显示名、窗口、最大输出、推理支持和思考档位；
 - **密钥管理与显示**：`piAdapter()` 暴露支持的供应商集合（`providers`）、当前推理档位 `thinking()` 和进程内设置 `setThinking()`；`/login`、`/logout`、`/status` 和页脚使用 `auth.ts` 的 `sources()` / `updateKey()` / `credentialFilter()`；
-- **建议消息**：聊天在回合结束后调用 [`suggestNextMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/suggestion.ts#L122-L167)，通过 `adapter.open()` 发一次无工具、无系统提示的受限请求。
+- **建议消息**：聊天在回合结束后调用 [`suggestNextMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/suggestion.ts#L122-L167)，通过 `adapter.open()` 发一次无工具、无系统提示的受限请求。
 
 `ModelRequest.prompt` 保留在类型中并随建议请求传入；`piAdapter.open()` 实际只读取 `model`、`sessionId`、`signal`，用 `sessionId` 作为 Pi AI 的供应商会话标识（测试检查 OpenCode 请求头）。建议请求使用 `${sessionId}:suggestion:${turnId}`，与主对话的 `ProviderDoc.sessionId` 分开。
 
@@ -93,7 +93,7 @@ interface ModelAdapter {
 | `opencode-go` | `OPENCODE_GO_API_KEY` |
 | `zai-coding-cn` | `ZAI_CODING_CN_API_KEY` |
 
-`piAdapter(thinking?)` 只列出 Pi 目录中有 API 密钥登录支持的供应商；聊天 `/model` 标注每个供应商是本地密钥、环境变量还是未配置。凭据由 [auth.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/src/auth.ts) 管理：
+`piAdapter(thinking?)` 只列出 Pi 目录中有 API 密钥登录支持的供应商；聊天 `/model` 标注每个供应商是本地密钥、环境变量还是未配置。凭据由 [auth.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/ai/src/auth.ts) 管理：
 
 - `resolveKey()`：本地 `~/.rill/auth.json` 的值优先，其次使用显式传入的 `launchKey` 或环境变量。`source` 是 `local` 或 `<VAR>`。`conversation.run()` 在运行时调用 `credential(provider, settings.keys[provider] ?? "")`，因此保存会话可以读取共享 HOME 的本地密钥和客户端随请求发来的环境密钥；自动启动的运行时进程本身不会从环境继承密钥。
 - `open()` 缺少可用密钥时返回 `Set <VAR> or use /login in chat.`；供应商不支持时返回 `Choose a provider with API key support.`。主回合缺少密钥由 `conversation.run()` 返回同样说明的 `finish` 报告（`modelCalls: 0`）。
@@ -134,4 +134,4 @@ const result = await stream.result();
 
 `ModelAdapter` 不保存会话、不执行工具、不做上下文压缩、不决定权限或重试策略。主回合的策略都在 `conversation.ts`、`context.ts`、`execute.ts` 和任务证据模块中：整批工具检查、MCP 参数限制、历史投影、预算与压缩、错误脱敏、取消、持久化和授权都按当前 launch 重新建立。
 
-测试见 [packages/ai/test/model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/ai/test/model.test.ts)：适配器密钥绑定和请求透传、两个供应商的流式/取消/错误脱敏、缺少密钥不回退、系统指令持续存在、截断/非法工具请求、工作区工具链和权限失败；[providers.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/providers.test.ts) 验证本地密钥存储、登录/登出、推理档位和重启。当前提交 `6c0a677` 的离线测试记录为 122 个通过，需要真实密钥的 `identity.live.ts`、`thinking.live.ts` 等不在默认测试中。
+测试见 [packages/ai/test/model.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/ai/test/model.test.ts)：适配器密钥绑定和请求透传、两个供应商的流式/取消/错误脱敏、缺少密钥不回退、系统指令持续存在、截断/非法工具请求、工作区工具链和权限失败；[providers.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/providers.test.ts) 验证本地密钥存储、登录/登出、推理档位和重启。需要真实密钥的 `identity.live.ts`、`thinking.live.ts` 等不在默认测试中；离线测试清单见[如何验证当前实现](../engineering/testing.md)。

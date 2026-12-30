@@ -2,7 +2,7 @@
 title: MiniMax Code
 ---
 
-[MiniMax Code](https://github.com/MiniMax-AI/minimax-code) 是 Rill Phase 2 终端细化、项目资源加载和 Phase 3 任务协调的参考项目。Rill 的 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/reference/minimax-code/README.md) 和 [技术报告笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/reference/minimax-code/technical-report.md) 记录了阅读时的版本、公开包和源码入口；Rill 没有把 MiniMax Code 作为依赖，也没有运行它或复现它的性能数据。与 Pi 派生项目的并排比较见 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md)。当前实现基线为 [`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+[MiniMax Code](https://github.com/MiniMax-AI/minimax-code) 是 Rill Phase 2 终端细化、项目资源加载和 Phase 3 任务协调的参考项目。Rill 的 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/reference/minimax-code/README.md) 和 [技术报告笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/reference/minimax-code/technical-report.md) 记录了阅读时的版本、公开包和源码入口；Rill 没有把 MiniMax Code 作为依赖，也没有运行它或复现它的性能数据。与 Pi 派生项目的并排比较见 [Pi 生态与派生 Harness 调研](./pi-ecosystem.md)。当前实现基线为 [`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
 ## Rill 实际借鉴的部分
 
@@ -18,7 +18,7 @@ title: MiniMax Code
 
 ## 尚未采用的参考方向
 
-[工程路线](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/phase.md) 把这些方向列为后续计划或候选，不代表 Rill 已经实现：
+[工程路线](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/phase.md) 把这些方向列为后续计划或候选，不代表 Rill 已经实现：
 
 - MiniMax Code 的 Pi 派生运行时和 TUI 引擎来自内嵌源码；Rill 目前只使用已发布的 `@earendil-works/pi-*` npm 包。
 - 程序化工具调用（PTC）仍被记录为效率研究参考，需要在 Rill 自己的有界工具调度和权限检查下单独评估。
@@ -27,4 +27,4 @@ title: MiniMax Code
 
 ## 学习建议
 
-阅读 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/reference/minimax-code/README.md) 时对照 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md)、[建议下一条消息如何生成](../walkthrough/suggestions.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)、[本地 MCP 工具](../walkthrough/mcp-tools.md)、[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)和[后台任务、工作线与委派](../walkthrough/background-tasks.md)，区分三类事实：MiniMax Code 源码里观察到什么、Rill 实际实现了什么、路线中仍只是计划什么。参考项目的性能数字是作者的评测结果，不是 Rill 的测量。
+阅读 [源码参考笔记](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/reference/minimax-code/README.md) 时对照 [交互式终端 `rill chat`](../walkthrough/interactive-chat.md)、[建议下一条消息如何生成](../walkthrough/suggestions.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)、[本地 MCP 工具](../walkthrough/mcp-tools.md)、[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)和[后台任务、工作线与委派](../walkthrough/background-tasks.md)，区分三类事实：MiniMax Code 源码里观察到什么、Rill 实际实现了什么、路线中仍只是计划什么。参考项目的性能数字是作者的评测结果，不是 Rill 的测量。

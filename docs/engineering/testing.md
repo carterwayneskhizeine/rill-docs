@@ -2,7 +2,7 @@
 title: 如何验证当前实现
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
 在 Rill 仓库执行：
 
@@ -12,7 +12,7 @@ npm run typecheck
 npm test
 ```
 
-建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 17 组测试文件：
+建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 20 组测试文件：
 
 ```text
 packages/agent/test/agent-loop.test.ts
@@ -27,6 +27,9 @@ packages/cli/test/chat-resources.test.ts
 packages/cli/test/chat-work.test.ts
 packages/cli/test/chat.test.ts
 packages/cli/test/mcp.test.ts
+packages/cli/test/midi-identity.test.ts
+packages/cli/test/midi-patch.test.ts
+packages/cli/test/midi.test.ts
 packages/cli/test/providers.test.ts
 packages/cli/test/resources-cli.test.ts
 packages/cli/test/task.test.ts
@@ -34,7 +37,7 @@ packages/cli/test/worker.test.ts
 packages/tools/test/tools.test.ts
 ```
 
-源码提交 `6c0a677` 记录的验证是：**122 个测试通过，0 失败，0 跳过（约 168.8 秒）**，同时 `npm run typecheck`、`bash scripts/check`、`git diff --check` 和暂存差异检查通过；这些离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/docs/evaluation.md#workline-checks)。需要 Linux、tmux 伪终端、`/usr/bin/bwrap`（Bubblewrap）和 `strace` 才能执行全部项目；缺少 tmux 时交互测试标记为跳过，缺少 Bubblewrap 时沙箱测试跳过，缺少 `strace` 时跟踪测试跳过。未执行的项目不会在结果里证明对应环境可用。
+本次文档更新在源码基线 `db6cd0b` 上实际运行了 Midi 相关的 12 个测试（全部通过）；完整的 `npm test` 和实时测试需要在目标环境按上面的命令重新执行，本页不把局部结果当作全部测试结果。离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/docs/evaluation.md#workline-checks)。需要 Linux、tmux 伪终端、`/usr/bin/bwrap`（Bubblewrap）和 `strace` 才能执行全部项目；缺少 tmux 时交互测试标记为跳过，缺少 Bubblewrap 时沙箱测试跳过，缺少 `strace` 时跟踪测试跳过。未执行的项目不会在结果里证明对应环境可用。
 
 各个 `*.live.ts` 都不在 `npm test` 中，需要真实 `OPENCODE_GO_API_KEY` 时显式运行；当前文档更新没有发起付费模型请求，也没有重新运行实时测试。
 
@@ -63,9 +66,9 @@ packages/tools/test/tools.test.ts
 - `history.test.ts` 验证实验性 `history` 工具只搜索用户文本、有页数和长度上限，不搜索工具输出或文件系统路径。
 - `interface.test.ts` 验证品牌字标与窄版、版本号；路径/权限/推理/速度状态格式化；`contextLimits()`、`contextSnapshot()` 与窗口/输入预算显示；建议请求输入裁剪、模型输出上限、独立会话 ID、ANSI 清洗、错误/超长/重复/工具调用/超时/取消静默；git 分支、detached HEAD 和非 git 目录。
 
-### `packages/agent/test/resources.test.ts`（6 个）
+### `packages/agent/test/resources.test.ts`（7 个）
 
-在临时目录直接验证项目指令的信任、回退、截断、链接拒绝；Skill 作用域顺序、信任、碰撞、额外目录和损坏项诊断；正文/资源读取、工具重复加载、过期文件、目录/数量/大小上限；被替换祖先目录的逃逸回归；以及 Pi frontmatter 解析只接受显式字符串字段。
+在临时目录直接验证项目指令的信任、回退、截断、链接拒绝；Skill 作用域顺序（含 `~/.rill/skills/` 排在额外目录之后、`~/.agents/skills/` 之前）、信任、碰撞、额外目录和损坏项诊断；正文/资源读取、工具重复加载、过期文件、目录/数量/大小上限；被替换祖先目录的逃逸回归；以及 Pi frontmatter 解析只接受显式字符串字段。
 
 ## 2. 真实启动器、终端与协议测试
 
@@ -93,13 +96,13 @@ packages/tools/test/tools.test.ts
 - 信号终止和未捕获异常后恢复终端模式；
 - 可见思考、工具区块展开/折叠、`Ctrl+O`、滚动和恢复重放。
 
-### `packages/cli/test/chat-work.test.ts`（9 个，需 tmux）
+### `packages/cli/test/chat-work.test.ts`（11 个，需 tmux）
 
 - 宽/窄启动布局、中文输入、状态栏的路径/分支/权限/模型/推理/上下文和 `/status`；
 - 压缩后、`/new` 后和新进程恢复后的上下文状态与上一回合用量；
 - 建议消息出现、`Tab` 只填充不发送、按键/补全/选择框让位、关闭开关、失败/超时/工具式静默、迟到结果拒绝；
 - 启动授权下的真实编辑与检查；无授权启动后对同一保存历史的写入和 Bash 被拒绝；`tools` 只包含 `echo,read,delegate`；
-- 失败检查、拒绝命令、写入后供应商失败不重放。
+- 失败检查、拒绝命令、写入后供应商失败不重放；`/copy` 复制最新完成回复并跟随 `/new`、`/resume` 和剪贴板缺失；`--allow-all` 的宿主机网络访问、跨出工作区写入及恢复后不继承授权。
 
 ### `packages/cli/test/chat-resources.test.ts`（8 个，需 tmux）
 
@@ -137,7 +140,7 @@ packages/tools/test/tools.test.ts
 
 ### `packages/cli/test/task.test.ts`（3 个）
 
-启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
+启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
 
 - 启动器在共享数据库中保存任务准入、worker transcript 和一条验证过的结果收据；
 - 运行时在文件替换后立刻崩溃时，未改动的目标可由恢复确认完成，外部改过的目标保持 `unknown` 且保留外部内容；继续 `resume` 不重放写入也不产生新报告；
@@ -161,19 +164,35 @@ packages/tools/test/tools.test.ts
 
 源码仓库 `docs/evaluation.md` 还记录了两个合成的 `opencode-go/deepseek-v4.1-flash` 实时工作线试次：都以两个任务 ID 返回并正确回答无关加法，写入文件通过独立内容检查，计划任务保持只读并返回 `unverified`；第二个试次在重启运行时后通过摘要请求核对结果，并记录每个回合的请求数、工具调用和 token。本次文档更新没有重新发起付费模型请求。
 
-## 4. 工作区工具测试
+## 4. Midi Rill 测试
 
-### `packages/tools/test/tools.test.ts`（13 个，Bubblewrap 相关部分需环境支持）
+### `packages/cli/test/midi.test.ts`（7 个）
 
-验证 `read` 行号/范围/截断和二进制/非法 UTF-8 拒绝；`write` 创建父目录、非法内容或取消不建目录；`edit` 不相交编辑、BOM/混合换行保留和缺失/重叠/歧义/无变化不动文件；绝对路径、遍历、目录/文件链接和硬链接拒绝；精确命令授权与超时范围；Bubblewrap 只读工作区、无宿主 HOME/密钥、输出和管道占用时的超时/取消；已打开 reader 在原子替换后仍读旧文件；并发修改保留旧内容并清理临时文件；`WriteCallHooks` 的 intent/saved 顺序与失败编辑不触发 saved。
+用临时 HOME、合成的 `pi-roam` 可执行文件和合成补丁验证启动器：净环境只含允许变量、参数白名单、路径查询结果严格一致、HOME 和 profile 的符号链接/硬链接/`.pi` 拒绝、`pi.json` 精确匹配与旧锁定配置迁移、`RILL_SKILLS_DIRS` 绝对路径且不得指向 `.pi`、有序 Skill 根、不转发 provider 密钥、重启保留既有 server/worker/vault 文件，以及插件只部署受管的 `plugins/rill-midi/` 并正确转发 `on`/`off`/`list`。
 
-## 5. 不运行的实时测试与边界
+### `packages/cli/test/midi-patch.test.ts`（4 个）
+
+验证补丁 apply 只写入暂存副本且官方前缀不变、重复 apply 幂等、上游版本或哈希变化拒绝、replacement 必须恰好出现一次、manifest 与补丁源文件哈希一致。
+
+### `packages/cli/test/midi-identity.test.ts`（1 个）
+
+验证 `renderIdentity()` 只替换 Roam 静态平台介绍、保留动态后缀、重复调用幂等，并处理缺失输入。
+
+真实安装与隔离验收不包含在 `npm test` 中：源码仓库 `docs/evaluation.md` 记录 2026-12-29 在 Contabo 上的安装、strace 跟踪、owner 登录、真实模型会话、身份/主对话和 19 文件发现策略测试；本次文档更新实际运行了以上 12 个 Midi 测试，全部通过。
+
+## 5. 工作区工具测试
+
+### `packages/tools/test/tools.test.ts`（12 个，Bubblewrap 相关部分需环境支持）
+
+验证 `read` 行号/范围/截断和二进制/非法 UTF-8 拒绝；`write` 创建父目录、非法内容或取消不建目录；`edit` 不相交编辑、BOM/混合换行保留和缺失/重叠/歧义/无变化不动文件；绝对路径、遍历、目录/文件链接和硬链接拒绝；精确命令授权与超时范围；Bubblewrap 只读工作区、无宿主 HOME/密钥、输出和管道占用时的超时/取消；已打开 reader 在原子替换后仍读旧文件；并发修改保留旧内容并清理临时文件；`WriteCallHooks` 的 intent/saved 顺序与失败编辑不触发 saved。`--allow-all` 的宿主机 Bash 分支不在本文件单独测试，由 `chat-work.test.ts` 的 tmux 集成测试覆盖。
+
+## 6. 不运行的实时测试与边界
 
 - `packages/cli/test/chat.live.ts`、`context.live.ts`、`identity.live.ts`、`mcp.live.ts`、`resources.live.ts`、`task.live.ts`、`thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，未包含在 `npm test` 中。
 - 最新离线验证没有测试断电、共享/网络文件系统、会终止分离进程的 SSH 会话管理、真实外部 MCP 副作用、真实手机 Termux/SSH 输入或多种供应商的统计比较。`scripts/check` 只检查文档/链接等仓库一致性，不代替这些运行验证。
 - 测试存在并通过代码中的脚本化断言，不等于在你的机器上已经运行通过；第一步始终是在目标环境实际执行 `npm run typecheck` 和 `npm test`，并查看失败或被跳过的具体名称。
 
-## 6. 自己调试
+## 7. 自己调试
 
 1. **隔离用户数据**：使用临时 `HOME` 和 `mktemp -d` 工作区。自动启动的运行时只会在临时 HOME 中创建 `runtime.sqlite`、`runtime.lock` 和 `runtime.sock`。
 2. **停止运行时再检查数据库**：运行 `./rill runtime stop` 后复制 `runtime.sqlite` 及可能的 `-wal`/`-shm` 到只读查看位置；不要在活跃写入时直接移动数据库。

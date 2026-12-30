@@ -2,7 +2,7 @@
 title: 什么是 Agent Harness
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
 ## 从模型到 Agent
 
@@ -31,7 +31,7 @@ flowchart TD
 - **模型循环由 Durable 调度。** Durable 负责原生生成、工具、压缩任务，顺序派发工具、配对结果、保存消息和提交、处理等待与取消。Rill 在每回合安装临时 extension，用 `GenerationTask`、`ToolTask`、`CompactionTask` 钩子施加整批检查、调用上限、失败停止、当前回合压缩保护和事件；工具通过 `defineTool()` 注册为 `replay: "unsafe"`。见[工具循环如何工作](../walkthrough/tool-loop.md)。
 - **Rill 拥有提示词、资源和权限。** 每个系统提示词先写入固定身份、简短介绍规则和仅被询问时的当前模型 ID；非空 `RILL_SYSTEM_PROMPT` 作为 `Additional instructions:`；工作区时写明真实路径与读写权限；`--trust-project` 时读取 `AGENTS.md`（或 `CLAUDE.md`）和 Skill 目录；Skill 正文按需加载或由用户选中。项目指令和 Skill 不能授予工具权限。历史投影中之前回合成功的 `skill` 结果只保留省略提示，输出长度截断的未执行 `toolCall` 片段被移除。
 - **工具按当前授权组合。** 默认只有 `echo`；工作区工具需要显式授权；发现 Skill 时加入 `skill`；实验性 `history` 需要 `RILL_HISTORY=1` 且会话已有摘要；`--mcp-config` 才连接本地 MCP 服务器；保存对话回合加入 `delegate` 以启动后台任务，会话曾创建任务后还加入 `task_status` 读取当前进度。历史中出现的工具调用不构成当前授权。
-- **文件和命令由代码隔离。** `read`、`write`、`edit`、`bash` 来自 Pi coding-agent 工厂，但 Rill 通过目录描述符逐段 `O_NOFOLLOW` 解析路径、原子替换和并发修改检查、唯一字面匹配以及只读 Bubblewrap 沙箱执行。MCP 协议来自 Pi MCP，但 Rill 只允许显式 `allowedTools` 并限制 Schema、参数、输出和超时。见[工作区工具与权限隔离](../walkthrough/workspace-tools.md) 和[本地 MCP 工具](../walkthrough/mcp-tools.md)。
+- **文件和命令由代码隔离。** `read`、`write`、`edit`、`bash` 来自 Pi coding-agent 工厂，但 Rill 通过目录描述符逐段 `O_NOFOLLOW` 解析路径、原子替换和并发修改检查、唯一字面匹配以及只读 Bubblewrap 沙箱执行；`rill chat --allow-all` 是显式例外，会把 Bash 切到有网络和宿主机文件权限的非沙箱模式，且不随会话保存。MCP 协议来自 Pi MCP，但 Rill 只允许显式 `allowedTools` 并限制 Schema、参数、输出和超时。见[工作区工具与权限隔离](../walkthrough/workspace-tools.md) 和[本地 MCP 工具](../walkthrough/mcp-tools.md)。
 - **上下文预算在每次请求前检查。** Rill 用模型窗口、`RILL_CONTEXT_WINDOW`、系统提示词、工具声明、历史和当前回合估算输入；超限时由 Durable 做原生压缩，Rill 保护当前回合、用同一投影报告压缩前后估算，并让 `SummaryUsage` 在重开会话后恢复摘要调用统计。摘要请求无工具，不包含当前项目指令、选中 Skill 正文或旧 Skill 结果。见[上下文预算与压缩](../walkthrough/context-compaction.md)。
 - **调用上限可选。** 默认没有固定模型或工具调用次数上限；设置正整数 `RILL_MAX_CALLS` 才限制整回合模型请求数与请求的工具数，摘要也计入。实验性 `history` 工具自身每次工具实例最多 4 次调用。没有进展却重复相同请求仍会被拒绝。
 - **失败和未知不能伪装成成功。** 工具失败、整批拒绝、截断或非法工具请求会使回合失败，即使模型随后声称成功。MCP 超时、断线、取消、协议错误或丢失回复返回 `Outcome unknown`，回合停止且不自动重试。模型请求里的供应商错误被替换为固定消息，去掉原始响应正文和凭据。
@@ -40,6 +40,7 @@ flowchart TD
 - **建议消息是独立可选请求。** 正常结束且没有失败工具的回合后，聊天用同一个模型再发一次仅含最近三轮用户和助手文本的无工具请求，有输入、输出和超时限制；结果只填入编辑器，不写入会话，用量单独统计。
 - **权限和密钥只属于本次 launch。** 保存对话记录模型选择和消息，不保存工作区授权、具体 Bash 命令、项目信任、选中 Skill、MCP 授权或密钥。重启运行时或新客户端必须重新提供授权；启动恢复会中止失去当前 launch 的原生运行。
 - **旧记录只读保留。** 旧 JSONL 会话和旧按任务 `.jsonl`/`.sqlite` 不自动迁移，当前客户端拒绝旧 UUID 会话并提示归档，新任务保留旧 request ID 避免冲突。
+- **第二个产品复用宿主而不是复制运行时。** Midi Rill 在独立的 `~/.rill/roam/` profile 中运行官方 Pi Roam，使用一个 Roam 插件提供与 CLI 共用的身份文本和主对话入口，并用版本锁定的补丁把发现限制在批准目录。CLI 和 Midi 的记录库、任务与授权保持独立；当前还没有跨界面交接，见[Midi Rill](../walkthrough/midi-rill.md)。
 
 ## 常见概念
 

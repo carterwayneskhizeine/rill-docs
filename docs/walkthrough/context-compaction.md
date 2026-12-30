@@ -2,13 +2,13 @@
 title: 上下文预算与压缩
 ---
 
-源码基线：[`6c0a677`](https://github.com/carterwayneskhizeine/rill-agent/tree/6c0a677f8f3d461b69a3492ab121d3548d594ca5)。
+源码基线：[`db6cd0b`](https://github.com/carterwayneskhizeine/rill-agent/tree/db6cd0b8c28d521d7761db4a63a742418479c605)。
 
 模型窗口有限，而当前系统指令、工具声明、项目指令、Skill 目录或选中正文、恢复的历史和本轮工具结果都会进入请求。上下文工程在 Rill 里分成两层：Pi Durable 执行原生压缩任务、选择更早的条目范围并保存压缩条目；Rill 在模型流包装和 `CompactionTask` 钩子里计算预算、决定是否强制压缩、保护当前回合、记录压缩前后的报告，并在仍放不下时停止。模型访问路径见[一次模型请求如何完成](./model-request.md)，保存会话的存储与恢复见[会话保存与恢复](./saved-sessions.md)。
 
 ## 1. 预算公式
 
-[packages/agent/src/context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/context.ts#L33-L58) 定义所有位置共用的预算：
+[packages/agent/src/context.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/context.ts#L33-L58) 定义所有位置共用的预算：
 
 ```ts
 const window = Math.min(contextWindow, windowLimit ?? Infinity);
@@ -17,12 +17,12 @@ const margin = Math.ceil(window / 10);
 const inputLimit = window - outputLimit - margin;
 ```
 
-- `window` 是所选模型声明的上下文窗口；环境变量 `RILL_CONTEXT_WINDOW` 经 [`contextWindowLimit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/execute.ts#L31-L38) 解析为安全正整数，只能调小，不能扩大模型窗口。非法值在联系模型前报错。
+- `window` 是所选模型声明的上下文窗口；环境变量 `RILL_CONTEXT_WINDOW` 经 [`contextWindowLimit()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/execute.ts#L32-L39) 解析为安全正整数，只能调小，不能扩大模型窗口。非法值在联系模型前报错。
 - `outputLimit` 为回复和摘要请求保留至多四分之一窗口，且不超过模型的最大输出。
 - `margin` 为估算误差保留 10% 窗口。
 - `inputLimit` 是实际发送请求的输入上限。
 
-[`contextSnapshot()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/context.ts#L47-L58) 用 Pi AI 的 `estimateMessageTokens()` 估算每条消息内容，并给每条消息加 8 token 的结构开销；返回总 token、`windowPercentLeft` 和 `inputPercentLeft`。供应商实际计费的 token 与本地估算可能不同。
+[`contextSnapshot()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/context.ts#L47-L58) 用 Pi AI 的 `estimateMessageTokens()` 估算每条消息内容，并给每条消息加 8 token 的结构开销；返回总 token、`windowPercentLeft` 和 `inputPercentLeft`。供应商实际计费的 token 与本地估算可能不同。
 
 每回合预检使用的上下文由 `createInitialSystemMessage(current.systemPrompt, declarations)` 和当前用户消息构成；当前系统提示词包含内置 Rill 身份、模型 ID 说明、可选的 `RILL_SYSTEM_PROMPT`、工作区路径与文件权限、受信任的项目指令、Skill 元数据目录或选中的 Skill 正文。MCP 工具声明和本轮显式工具也计入；未选中的 Skill 正文和附件不在预算中。压缩前历史投影还会应用 `historicalMessage()` 的旧 Skill/history 省略和截断工具片段清理。
 
@@ -30,7 +30,7 @@ const inputLimit = window - outputLimit - margin;
 
 ## 2. 回合开始前：预检与强制压缩决定
 
-[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L414-L435) 在安装 extension 和提交输入之前做两次估算：
+[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L415-L436) 在安装 extension 和提交输入之前做两次估算：
 
 ```ts
 const input = contextSnapshot([system, user], ...);                         // 当前系统提示词 + 工具 + 本次用户输入
@@ -38,7 +38,7 @@ const earlier = safeHistory(context.messages, false).filter(notSystem);
 const projected = contextSnapshot([system, ...earlier, user], ...);         // 加上恢复的较早历史
 ```
 
-- 如果 `limits.outputLimit < 1` 或 `input.tokens > limits.inputLimit`，本轮**不联系模型**：关闭刚刚连接的 MCP，直接发出 `finish` 报告，`reason: "error"`，错误为 `Context exceeds the input budget for the current prompt and tools.`，同时带上 `context`（预算与估算值）、`resources` 诊断和可选的 `mcp` 状态。这样超大项目指令被截断、Skill 过长等资源问题仍能出现在结构化报告里，而不是提前变成参数错误（[事故 012](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/012-durable-context-reporting.md)）。
+- 如果 `limits.outputLimit < 1` 或 `input.tokens > limits.inputLimit`，本轮**不联系模型**：关闭刚刚连接的 MCP，直接发出 `finish` 报告，`reason: "error"`，错误为 `Context exceeds the input budget for the current prompt and tools.`，同时带上 `context`（预算与估算值）、`resources` 诊断和可选的 `mcp` 状态。这样超大项目指令被截断、Skill 过长等资源问题仍能出现在结构化报告里，而不是提前变成参数错误（[事故 012](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/012-durable-context-reporting.md)）。
 - 否则设置正常的压缩参数交给 Durable：
 
   ```ts
@@ -57,7 +57,7 @@ const projected = contextSnapshot([system, ...earlier, user], ...);         // �
 
 被包装的 `streamSimple` 在每次向供应商发请求前都重新估算，而不只在回合开始时估算一次——工具调用后历史会变长，上下文可能已经不再放得下。
 
-在 [conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L128-L142) 中：
+在 [conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L129-L143) 中：
 
 1. 构造 `modelContext(current.systemPrompt, getCurrentTools(request.messages), request.messages)`：用当前系统提示词和本轮工具声明创建系统消息，再接上 `safeHistory(request.messages, true)`。`includeCurrent = true` 时，最后一条 `user` 消息及其之后的内容保持原样，更早消息应用 `historicalMessage()`；系统消息被过滤掉，由当前系统提示词替代。
 2. 计算 `contextSnapshot(...)`。第一次请求时初始化 `report.context = { ...limits, estimates: [] }`，每次请求都把 `budget.tokens` 追加到 `estimates`。
@@ -97,13 +97,13 @@ sequenceDiagram
 
 ### 保护当前回合
 
-[`CompactionTask.beforeCompact`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L491-L498) 读取 `LiveDoc`，拿到当前运行的起始条目 `live.run.first`。如果 Durable 计划的 `compaction.firstKept > live.run.first`，说明切点落在当前回合内部，钩子返回 `{ kind: "decline" }`，拒绝这次压缩。这样可以压缩更早的完整回合，但不会把当前用户问题、已经执行的工具或当前回复切掉。
+[`CompactionTask.beforeCompact`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L492-L499) 读取 `LiveDoc`，拿到当前运行的起始条目 `live.run.first`。如果 Durable 计划的 `compaction.firstKept > live.run.first`，说明切点落在当前回合内部，钩子返回 `{ kind: "decline" }`，拒绝这次压缩。这样可以压缩更早的完整回合，但不会把当前用户问题、已经执行的工具或当前回复切掉。
 
 ### 压缩前后的同一投影
 
-允许压缩时，钩子用 `modelContext(current.systemPrompt, declarations, history.messages)` 和压缩前的完整历史计算 `current.beforeCompaction`；这就是 [事故 012](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/postmortem/012-durable-context-reporting.md) 修复后的“压缩前 reply 上下文”估算。压缩后，下一次 `streamSimple` 用相同的 `modelContext()` 和清理过的请求消息计算 `tokensAfter`。两者口径一致，报告不会拿独立摘要输入和带当前提示词的回复输入相比。
+允许压缩时，钩子用 `modelContext(current.systemPrompt, declarations, history.messages)` 和压缩前的完整历史计算 `current.beforeCompaction`；这就是 [事故 012](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/postmortem/012-durable-context-reporting.md) 修复后的“压缩前 reply 上下文”估算。压缩后，下一次 `streamSimple` 用相同的 `modelContext()` 和清理过的请求消息计算 `tokensAfter`。两者口径一致，报告不会拿独立摘要输入和带当前提示词的回复输入相比。
 
-摘要请求本身走 [`completeSimple`](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L167-L200)：
+摘要请求本身走 [`completeSimple`](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L168-L201)：
 
 - 只有存在当前 launch 且 `beforeCompaction !== undefined` 时才允许，否则报 `Compaction needs current launch permissions.`；
 - 检查 `RILL_MAX_CALLS`，对摘要输入执行 `safeHistory(request.messages, false)` 后再估算；超过 `inputLimit` 时报 `The summary exceeds the configured context window.`，不调用供应商。摘要输入估算作为 `compaction.inputTokens` 单独报告，`tokensBefore` 仍是上面的 reply 投影；
@@ -115,7 +115,7 @@ Pi Durable 保存 `CompactionEntry`，原始条目仍保留在数据库。后续
 
 ### 摘要用量的持久化
 
-Durable 的用量账本包含摘要调用，但摘要没有对应的 assistant 条目，因此重新打开会话时只从回复条目累加会漏掉摘要。`run()` 在提交结束后，如果本次有压缩报告，会把 `{ entry, calls, usage }` 写进会话的 `SummaryUsage` 文档（[conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/src/conversation.ts#L593-L599)），其中 `entry` 是本轮带用户输入的用户条目 ID。`view()` 找到最后一条含用户消息的条目，只有 `SummaryUsage.entry` 与之匹配时才把摘要调用数和 token 加回 `modelCalls` 与 `usage`。这样重启后 `/status` 的上一回合 token 数和压缩后的上下文百分比仍然一致，而 `/new` 的新会话不会继承旧的摘要用量。
+Durable 的用量账本包含摘要调用，但摘要没有对应的 assistant 条目，因此重新打开会话时只从回复条目累加会漏掉摘要。`run()` 在提交结束后，如果本次有压缩报告，会把 `{ entry, calls, usage }` 写进会话的 `SummaryUsage` 文档（[conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/src/conversation.ts#L594-L600)），其中 `entry` 是本轮带用户输入的用户条目 ID。`view()` 找到最后一条含用户消息的条目，只有 `SummaryUsage.entry` 与之匹配时才把摘要调用数和 token 加回 `modelCalls` 与 `usage`。这样重启后 `/status` 的上一回合 token 数和压缩后的上下文百分比仍然一致，而 `/new` 的新会话不会继承旧的摘要用量。
 
 ## 5. 失败与停止路径
 
@@ -133,11 +133,11 @@ Durable 的用量账本包含摘要调用，但摘要没有对应的 assistant �
 
 ## 6. 测试与实验
 
-- [packages/cli/test/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/chat-work.test.ts) 的上下文测试在 tmux 中比较压缩前、压缩后、`/new` 和新开进程重开会话后的状态，确认摘要调用计入上一回合、百分比一致且新会话不继承旧用量。
-- [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/resources-cli.test.ts) 验证 headless 保存会话中的压缩：捕获真实请求体，确认摘要源包含旧用户消息但不含当前项目指令和选中 Skill 正文，压缩后回复包含摘要、当前指令和新提示，旧 Skill 正文和附件没有进入摘要或后续历史，超长项目指令和未选中 Skill 仍计入预算，以及超出预算的预检报告包含资源诊断。
-- [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/cli/test/chat-resources.test.ts) 验证聊天压缩保留当前指令和选中 Skill 的提示来源，以及过长选中 Skill 触发结构化预算显示。
-- [packages/agent/test/interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/test/interface.test.ts) 直接测试 `contextLimits()`、`contextSnapshot()` 和状态格式化。
-- [packages/agent/test/session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/6c0a677f8f3d461b69a3492ab121d3548d594ca5/packages/agent/test/session.test.ts) 和相关模型测试验证历史投影与截断工具片段清理。
+- [packages/cli/test/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/chat-work.test.ts) 的上下文测试在 tmux 中比较压缩前、压缩后、`/new` 和新开进程重开会话后的状态，确认摘要调用计入上一回合、百分比一致且新会话不继承旧用量。
+- [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/resources-cli.test.ts) 验证 headless 保存会话中的压缩：捕获真实请求体，确认摘要源包含旧用户消息但不含当前项目指令和选中 Skill 正文，压缩后回复包含摘要、当前指令和新提示，旧 Skill 正文和附件没有进入摘要或后续历史，超长项目指令和未选中 Skill 仍计入预算，以及超出预算的预检报告包含资源诊断。
+- [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/cli/test/chat-resources.test.ts) 验证聊天压缩保留当前指令和选中 Skill 的提示来源，以及过长选中 Skill 触发结构化预算显示。
+- [packages/agent/test/interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/test/interface.test.ts) 直接测试 `contextLimits()`、`contextSnapshot()` 和状态格式化。
+- [packages/agent/test/session.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/db6cd0b8c28d521d7761db4a63a742418479c605/packages/agent/test/session.test.ts) 和相关模型测试验证历史投影与截断工具片段清理。
 
 用临时 HOME 和脚本化 provider 查看压缩报告，或在一个保存会话后用极小窗口复现：
 

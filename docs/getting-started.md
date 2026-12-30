@@ -97,6 +97,7 @@ RILL_CONTEXT_WINDOW=8192 ./rill model --session "$id" 'What did we verify?'
 | `--workspace DIR` | 读取已有 Linux 目录中的 UTF-8 文本文件 |
 | `--allow-write` | 允许 `write` 和 `edit`，必须同时提供 `--workspace` |
 | `--allow-bash COMMAND` | 允许运行一条精确匹配的命令；可重复传入；必须同时提供 `--workspace` |
+| `--allow-all` | 仅 `rill chat`：启用 `write`、`edit` 和直接在宿主机运行的 Bash（不受沙箱限制，有网络访问） |
 
 下面的例子让模型读取、编辑文件，再运行一条被授权的检查命令，最后由 shell 独立比较文件内容：
 
@@ -133,11 +134,11 @@ printf 'color=blue\n' > "$demo/sample.txt"
 ./rill chat --session "$id" --workspace "$demo"
 ```
 
-`--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入。恢复后如果不传这些参数，状态栏显示 `Read-only`，模型请求历史里的写入工具时会看到拒绝结果，文件不会被修改。`/status` 中的 `Tools:` 会列出本轮实际工具。
+`--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入。`--allow-all` 同时启用 `write`、`edit` 和不受沙箱限制的宿主机 Bash，状态栏显示 `Host Bash`，命令可以访问网络并修改工作区外的文件；只在可信输入下使用。恢复后如果不传这些参数，状态栏显示 `Read-only`，模型请求历史里的写入工具时会看到拒绝结果，文件不会被修改。`/status` 中的 `Tools:` 会列出本轮实际工具。
 
 默认情况下，一个回合可以持续执行直到模型正常结束，没有固定的模型请求或工具调用次数上限。需要限制时，在进程环境中设置 `RILL_MAX_CALLS` 为正整数；它同时约束本回合累计的模型请求数和请求的工具数，压缩摘要也占用一次模型请求。值不合法时回合在联系模型前失败。这个上限不改变实验性 `history` 工具自身每次实例最多四次的限制。
 
-在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/tasks` 管理后台任务、`/resume` 打开当前工作区的会话列表、`/model` 从已配置的供应商模型中选择模型、`/thinking` 选择或设置当前模型的推理档位、`/login` 保存或替换本地 API 密钥、`/logout` 删除本地密钥、`/suggestions [on|off|status]` 控制建议消息、`/status` 查看完整状态、`/mcp` 查看 MCP 服务器状态与工具、`/skills` 列出项目指令和可用 Skills、`/skill NAME` 为下一条消息选择一个 Skill、`/help` 查看命令与按键、`/exit` 退出。
+在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/copy` 把本会话最新完成的回复以 Markdown 复制到剪贴板、`/tasks` 管理后台任务、`/resume` 打开当前工作区的会话列表、`/model` 从已配置的供应商模型中选择模型、`/thinking` 选择或设置当前模型的推理档位、`/login` 保存或替换本地 API 密钥、`/logout` 删除本地密钥、`/suggestions [on|off|status]` 控制建议消息、`/status` 查看完整状态、`/mcp` 查看 MCP 服务器状态与工具、`/skills` 列出项目指令和可用 Skills、`/skill NAME` 为下一条消息选择一个 Skill、`/help` 查看命令与按键、`/exit` 退出。
 
 正常结束的回合之后，Rill 可以用同一个模型生成一条简短的“建议下一条消息”，显示在空编辑器中。按 `Tab` 只会把它填入编辑器，不会自动发送；修改或清空后建议隐藏。建议请求只读最近三轮的用户和助手文本，不带工具和系统提示，最多 1,800 token 输入、1,024 token 输出和 6 秒超时；它不写入会话，用量单独统计。用 `--no-suggestions` 或 `/suggestions off` 关闭。实现见[交互式终端 `rill chat`](./walkthrough/interactive-chat.md) 与[建议下一条消息如何生成](./walkthrough/suggestions.md)。
 
@@ -182,7 +183,7 @@ printf 'Quantity can be negative.\n' > "$demo/notes.txt"
 
 ## 项目指令与 Skills
 
-项目指令和项目目录里的 Skills 默认不加载。传入 `--trust-project` 后，Rill 每个回合重新读取工作区根目录的 `AGENTS.md`（缺失时才读 `CLAUDE.md`，最多 32 KiB）和 `<workspace>/.agents/skills/` 下的 `SKILL.md`；`RILL_SKILLS_DIRS` 可以追加绝对目录，`~/.agents/skills` 也会被扫描。Rill 不访问 `~/.pi`。
+项目指令和项目目录里的 Skills 默认不加载。传入 `--trust-project` 后，Rill 每个回合重新读取工作区根目录的 `AGENTS.md`（缺失时才读 `CLAUDE.md`，最多 32 KiB）和 `<workspace>/.agents/skills/` 下的 `SKILL.md`；`RILL_SKILLS_DIRS` 可以追加绝对目录，`~/.rill/skills` 和 `~/.agents/skills` 也会被扫描。Rill 不访问 `~/.pi`。
 
 ```bash
 demo=$(mktemp -d)
@@ -280,6 +281,30 @@ read -r -p 'Session ID: ' id
 
 下一步：阅读[一次模型请求如何完成](./walkthrough/model-request.md)，然后进入[工具循环导读](./walkthrough/tool-loop.md)和[保存的任务与崩溃恢复](./walkthrough/saved-tasks.md)。
 
+## Midi Rill：基于 Pi Roam 的 Web 产品
+
+仓库现在维护两个产品：终端 Rill CLI 和基于 Pi Roam 的 Midi Rill。Midi Rill 的官方 npm 应用单独安装，不替换终端，也不共享终端数据库：
+
+```bash
+npm install -g --prefix "$HOME/.local/share/rill-midi" @earendil-works/pi-roam
+./rill midi --version
+./rill midi paths --json
+./rill midi patch status
+./rill midi patch apply
+./rill midi start --port 42705
+```
+
+`rill midi` 启动器使用自己的私有 profile `~/.rill/roam/`，把官方安装复制成 `~/.local/share/rill-midi-patched/` 后应用仓库的 1.12.0 补丁，再只运行经过校验的副本；官方包目录不被修改。补丁增加 `PI_ROAM_DISCOVERY` 策略，让 Roam 在打开任何项目路径前只使用 Rill 批准的工作目录指令、Skill 根和 `.pi` 排除规则。`./rill midi patch status` 报告 `applied`、`not_applied` 或 `incompatible`；版本或上游文件哈希不匹配时拒绝运行。
+
+服务只监听 `127.0.0.1`。远程浏览器通过 SSH 端口转发访问，在私有终端运行 `./rill midi login --link` 取得一次性的 owner 登录链接。运行中安装或更新 Rill 插件：
+
+```bash
+./rill midi plugin install
+./rill midi plugin list
+```
+
+插件注册共享的 Rill 身份、`rill.midi.primary` 偏好和主对话星标；在 Web UI 的聊天输入框旁点击星标可设置主对话，侧栏 Midi Rill 标志旁的 `Main chat` 链接会回到它。`./rill midi plugin off` 和 `on` 可独立开关插件。项目指令、Skills 和 MCP 只按[项目访问策略](./walkthrough/midi-rill.md)加载，发现策略不是操作系统沙箱；详细命令、profile 规则、补丁维护和测试见[交互式 Midi Rill](./walkthrough/midi-rill.md) 与 [Pi Roam 参考](./references/pi-roam.md)。
+
 ## 不需要真实模型即可验证
 
 ```bash
@@ -287,4 +312,4 @@ npm run typecheck
 npm test
 ```
 
-源码提交 `6c0a677` 上记录的离线验证为 122 个测试全部通过、0 跳过（约 168.8 秒）。测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`，覆盖 Pi 库层 Agent Loop、原生对话适配器、共享运行时和会话默认、Durable 任务日记、项目指令与 Skills、本地 MCP、真实启动器和 tmux 聊天、保存任务准入/取消/崩溃恢复、后台 worker 委派/工作线/并发队列/只读恢复/结果匹配/重启/MCP 未知，以及工作区文件工具与 Bubblewrap。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试跳过，没有 `strace` 时跟踪测试跳过。`packages/cli/test/chat.live.ts`、`context.live.ts`、`identity.live.ts`、`mcp.live.ts`、`resources.live.ts`、`task.live.ts` 和 `thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。测试覆盖什么、没有覆盖什么，见[如何验证当前实现](./engineering/testing.md)；真实模型验收与各阶段记录见[Harness 验收](./engineering/harness-acceptance.md)和[开发日志](./journal/phase-3-step-3.md)。
+本次文档更新在源码基线 `db6cd0b` 上实际运行了 Midi 启动器、补丁和身份的 12 个测试，全部通过；完整离线套件可按上面的命令重新运行。测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`，覆盖 Pi 库层 Agent Loop、原生对话适配器、共享运行时和会话默认、Durable 任务日记、项目指令与 Skills、本地 MCP、真实启动器和 tmux 聊天、保存任务准入/取消/崩溃恢复、后台 worker 委派/工作线/并发队列/只读恢复/结果匹配/重启/MCP 未知，以及工作区文件工具与 Bubblewrap。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试跳过，没有 `strace` 时跟踪测试跳过。`packages/cli/test/chat.live.ts`、`context.live.ts`、`identity.live.ts`、`mcp.live.ts`、`resources.live.ts`、`task.live.ts` 和 `thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。测试覆盖什么、没有覆盖什么，见[如何验证当前实现](./engineering/testing.md)；真实模型验收与各阶段记录见[Harness 验收](./engineering/harness-acceptance.md)和[开发日志](./journal/phase-3-step-3.md)。

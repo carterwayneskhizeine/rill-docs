@@ -42,6 +42,7 @@ const sidebars: SidebarsConfig = {
       'journal/roam-adoption',
       'journal/cli-permissions-and-upgrades',
       'journal/coordinator-plugin',
+      'journal/midi-native-plugins-and-adaptation',
     ]},
     {type: 'category', label: 'API 参考', items: [
       'api/model-adapter',

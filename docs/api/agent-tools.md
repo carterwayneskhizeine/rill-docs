@@ -2,7 +2,7 @@
 title: AgentTool 与工具清单
 ---
 
-源码基线：[`da31b7a`](https://github.com/carterwayneskhizeine/rill-agent/tree/da31b7ae74602996d83bfa963095383486f2734a)。工作区工具组装见 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/tools/src/index.ts#L9-L15)，文件工具见 [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/tools/src/files.ts)，Bash 见 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/tools/src/bash.ts)，`skill` 工具由 [skill-tool.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/agent/src/skill-tool.ts#L16-L67) 创建，实验性 `history` 由 [history.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/agent/src/history.ts) 创建，MCP 工具由 [mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/agent/src/mcp.ts#L107-L145) 适配，四种交互式权限模式与审批门禁见 [permissions.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/tools/src/permissions.ts#L63-L160)，`delegate` 和 `task_status` 定义在 [system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/agent/src/system-prompt.ts#L28-L46)。对话适配器 [conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/agent/src/conversation.ts#L308-L564) 把每个 `AgentTool` 包装成 Durable 的 `defineTool()`，注册和执行前整批检查在每回合临时 extension 中完成。
+源码基线：[`520fdbf`](https://github.com/carterwayneskhizeine/rill-agent/tree/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0)。工作区工具组装见 [packages/tools/src/index.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/tools/src/index.ts#L9-L15)，文件工具见 [files.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/tools/src/files.ts)，Bash 见 [bash.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/tools/src/bash.ts)，`skill` 工具由 [skill-tool.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/skill-tool.ts#L16-L67) 创建，实验性 `history` 由 [history.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/history.ts) 创建，MCP 工具由 [mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/mcp.ts#L107-L145) 适配，四种交互式权限模式与审批门禁见 [permissions.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/tools/src/permissions.ts#L63-L160)，`delegate` 和 `task_status` 定义在 [system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/system-prompt.ts#L28-L46)。对话适配器 [conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/conversation.ts#L308-L564) 把每个 `AgentTool` 包装成 Durable 的 `defineTool()`，注册和执行前整批检查在每回合临时 extension 中完成。
 
 ## AgentTool
 
@@ -39,7 +39,7 @@ interface AgentToolResult<T = JsonValue | undefined> {
 
 模型看到的工具描述来自 `description` 和 `parameters`；`content` 作为工具结果文本送回模型；`details` 和 `structuredContent` 不发给模型，用于程序化检查和日志。工具失败可以抛异常或返回 `isError: true`；`completedTool()` 把它们记为 `error`（真正执行过）或 `blocked`（未执行）。对话适配器注册 Durable 工具时固定 `replay: "unsafe"`，重启后不自动重放未完成的调用；`AgentTool.replay: "never"` 是 MCP 适配器在自身类型上的声明。
 
-Rill 的工作区工具、`skill`、`history` 和 MCP 适配工具都设置 `constrainedSampling: false`，关闭 Pi 的严格采样，避免省略的可选字段在请求体中变成必填 `null`（[事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/postmortem/002-optional-tool-arguments.md)）。`skill` 的可选 `resource`、`history` 的三个可选参数和 MCP 工具的可选参数都依赖这一点。恢复对话后模型请求本轮未启用的工具会被整批阻断（[事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/postmortem/003-historical-tool-permission.md)）。
+Rill 的工作区工具、`skill`、`history` 和 MCP 适配工具都设置 `constrainedSampling: false`，关闭 Pi 的严格采样，避免省略的可选字段在请求体中变成必填 `null`（[事故 002](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/postmortem/002-optional-tool-arguments.md)）。`skill` 的可选 `resource`、`history` 的三个可选参数和 MCP 工具的可选参数都依赖这一点。恢复对话后模型请求本轮未启用的工具会被整批阻断（[事故 003](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/postmortem/003-historical-tool-permission.md)）。
 
 ## 工具清单与启用条件
 
@@ -62,14 +62,14 @@ Rill 的工作区工具、`skill`、`history` 和 MCP 适配工具都设置 `con
 
 ## 整批检查、执行与事件
 
-[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/agent/src/conversation.ts#L308-L564) 在每回合安装名为 `rill-turn-<turn>` 的 Durable extension：
+[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/conversation.ts#L308-L564) 在每回合安装名为 `rill-turn-<turn>` 的 Durable extension：
 
 - **`GenerationTask.afterResponse`**：检查输出长度截断的工具响应、缺失调用 ID、`argumentsError`、工具是否本轮启用、MCP 参数是否超过 16 KiB、Rill Schema 是否通过、重复调用 ID/工具名加参数、以及 `RILL_MAX_CALLS`。任一失败整批阻止；截断、重复或超限还会设置 `halt` 使回合失败。出现 `write`/`edit` 调用后允许再次使用相同的 `read`/`bash` 参数。
 - **`ToolTask.beforeTool/afterTool`**：`beforeTool` 在 `block`、`halt` 或前一个调用失败时返回阻止；`afterTool` 在失败时标记整批失败，必要时补发一个 `blocked` 事件，并把被阻止调用的输出替换为固定原因，清除 Pi 原始诊断。
 - **`defineTool().execute`**：合并客户端信号和 Durable 工具取消信号；发出 `tool running`；检查 `executedCalls` 防止同一调用 ID 重复运行；调用 `gate.authorize()`，其中 Read Only 拒绝、Ask/Approve 通过运行时 `Channel` 发出审批帧，Full Access 与旧授权路径直接放行；任务回合调用 `journal.beforeCall()`；执行原工具并捕获异常；用 `completedTool()` 计算状态、diff、退出码、`denied`、`unknown` 和 `detail`；任务回合调用 `journal.afterCall()`；MCP 未知结果设置 halt；统计成功调用并发出完成事件；返回 Durable 用于配对的结果。
 - **`CompactionTask.beforeCompact`**：拒绝切到当前回合内部的压缩，并用同一回复投影记录 `tokensBefore`。
 
-`completedTool()` 生成的事件形状见 [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/da31b7ae74602996d83bfa963095383486f2734a/packages/agent/src/turn.ts#L73-L88)。`TurnProgress` 包含：
+`completedTool()` 生成的事件形状见 [turn.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/turn.ts#L73-L88)。`TurnProgress` 包含：
 
 - `text`、`thinking`（非 `redacted` 的思考增量，带当前助手消息）、`thinking_end`；
 - `reply_end`（完整助手消息，包含请求的 `thinkingLevel`）；
@@ -137,6 +137,6 @@ Rill 的工作区工具、`skill`、`history` 和 MCP 适配工具都设置 `con
 - `rill chat`：启动参数、MCP 配置、工作区或初始会话无效退出 2；回合失败在界面显示并继续等待输入；信号 `SIGINT` 130、`SIGHUP` 129、`SIGTERM` 143、`SIGQUIT` 131，未捕获异常 1，并在 `finally` 恢复终端。空闲 Ctrl+C 保持聊天打开，离开用 `/exit`。
 - `rill task`：见[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md#退出码)；`dispatch`、后台 `resume`、`list --workline` 和 `wait` 在请求成功后退出 0（`wait` 的退出码只表示等待返回，任务状态在返回 JSON 中读取）。
 
-测试清单和边界见[如何验证当前实现](../engineering/testing.md)。本次文档更新在干净的源码基线 `da31b7a` 上运行了完整离线测试套件，165 个测试全部通过（0 失败、0 跳过）。
+测试清单和边界见[如何验证当前实现](../engineering/testing.md)。本次文档更新在干净的源码基线 `520fdbf` 上运行了完整离线测试套件，174 个测试全部通过（0 失败、0 跳过），其中 33 个是 Midi 测试。
 
 继续阅读：[系统架构](../architecture/overview.md)、[工具循环如何工作](../walkthrough/tool-loop.md)、[一次模型请求如何完成](../walkthrough/model-request.md)、[工作区工具与权限隔离](../walkthrough/workspace-tools.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)、[本地 MCP 工具](../walkthrough/mcp-tools.md) 和[后台任务、工作线与委派](../walkthrough/background-tasks.md)。

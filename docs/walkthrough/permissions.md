@@ -135,4 +135,4 @@ node --test packages/cli/test/permissions.test.ts packages/tools/test/permission
 5. 后台 worker 为什么不能继承全进程的 Full Access 而必须固定派发时的模式？恢复任务时又为什么使用新 launch 的授权？
 6. 审批对话框经过 Unix socket 往返，设计上如何处理客户端断开、Ctrl+C 和同一个审批 ID 重复到达？
 
-继续阅读：[工作区工具与权限隔离](./workspace-tools.md)、[交互式终端 rill chat](./interactive-chat.md)、[本地 MCP 工具](./mcp-tools.md)、[后台任务、工作线与委派](./background-tasks.md) 和 [Midi Rill：启动器、补丁与 Roam 插件](./midi-rill.md)。
+继续阅读：[工作区工具与权限隔离](./workspace-tools.md)、[交互式终端 rill chat](./interactive-chat.md)、[本地 MCP 工具](./mcp-tools.md)、[后台任务、工作线与委派](./background-tasks.md) 和 [Midi Rill：启动器、原生插件、协调工作区与升级](./midi-rill.md)。

@@ -289,7 +289,7 @@ read -r -p 'Session ID: ' id
 
 ## Midi Rill：基于 Pi Roam 的 Web 产品
 
-仓库现在维护两个产品：终端 Rill CLI 和基于 Pi Roam 的 Midi Rill。Midi Rill 的官方 npm 应用单独安装，不替换终端，也不共享终端数据库：
+仓库维护两个产品：终端 Rill CLI 和基于 Pi Roam 的 Midi Rill。Midi Rill 的官方 npm 应用单独安装，不替换终端，也不共享终端数据库：
 
 ```bash
 npm install -g --prefix "$HOME/.local/share/rill-midi" @earendil-works/pi-roam
@@ -300,39 +300,41 @@ npm install -g --prefix "$HOME/.local/share/rill-midi" @earendil-works/pi-roam
 ./rill midi start --port 42705
 ```
 
-`rill midi` 启动器使用自己的私有 profile `~/.rill/roam/`，把官方安装复制成 `~/.local/share/rill-midi-patched/` 后应用仓库的 1.12.0 补丁，再只运行经过校验的副本；官方包目录不被修改。补丁增加 `PI_ROAM_DISCOVERY` 策略，让 Roam 在打开任何项目路径前只使用 Rill 批准的工作目录指令、Skill 根和 `.pi` 排除规则。`./rill midi patch status` 报告 `applied`、`not_applied` 或 `incompatible`；版本或上游文件哈希不匹配时拒绝运行。
+`rill midi` 启动器使用自己的私有 profile `~/.rill/roam/`，把官方安装复制成 `~/.local/share/rill-midi-patched/` 后应用仓库的版本无关适配规则，再只运行经过校验的副本；官方包目录不被修改。规则增加 `PI_ROAM_DISCOVERY` 策略，让 Roam 在打开任何项目路径前只使用 Rill 批准的工作目录指令、Skill 根和 `.pi` 排除规则。`./rill midi patch status` 报告 `applied`、`not_applied` 或 `incompatible` 及规则集哈希；上游上下文或替换不匹配时拒绝运行。启动器继承用户的 PATH、代理、locale 和导出变量，只替换私有 HOME/XDG、临时目录、编译缓存和发现策略；未导出 `TAVILY_API_KEY` 时会从私有 `~/.tavily/config.json` 读取单个 `api_key` 并传给进程树，不打印密钥。
 
-服务只监听 `127.0.0.1`。远程浏览器通过 SSH 端口转发访问，在私有终端运行 `./rill midi login --link` 取得一次性的 owner 登录链接。运行中安装或更新 Rill 插件：
-
-```bash
-./rill midi plugin install
-./rill midi plugin list
-```
-
-插件注册共享的 Rill 身份、`rill.midi.primary` 偏好和主对话星标；在 Web UI 的聊天输入框旁点击星标可设置主对话，侧栏 Midi Rill 标志旁的 `Main chat` 链接会回到它。`./rill midi plugin off` 和 `on` 可独立开关插件。项目指令、Skills 和 MCP 只按[项目访问策略](./walkthrough/midi-rill.md)加载，发现策略不是操作系统沙箱。
-
-在服务运行时，还可以按允许列表安装和维护官方 Coordinator 插件：
+服务只监听 `127.0.0.1`。远程浏览器通过 SSH 端口转发访问，在私有终端运行 `./rill midi login --link` 取得一次性的 owner 登录链接。运行中部署或更新随仓库分发的 Rill 插件：
 
 ```bash
-./rill midi plugin list
-./rill midi plugin install coordinator
-./rill midi plugin off coordinator
-./rill midi plugin on coordinator
-./rill midi plugin update coordinator
+./rill midi rill install
+./rill midi rill on
+./rill midi rill off
 ```
 
-只接受固定来源和提交的 `badlogic.coordinator` 0.2.0；命令不接受任意 URL、路径或其他插件。安装和更新会先在一次性 profile 预检原生安装、插件检查、TypeScript 类型和加载，再停止服务、写验证过的备份、调用 Roam 原生插件源安装并重启检查；失败时自动恢复。没有更新的已评审版本时，`update coordinator` 执行真实的原生同版本重装并说明没有跨版本迁移。Coordinator 仍是普通 Roam 插件，使用 Roam 自己的会话、工具和权限，不继承终端的四档权限模式；实现和边界见[托管 Coordinator 插件](./journal/coordinator-plugin.md) 与 [Pi Roam Coordinator 源码研究](./references/pi-roam-coordinator.md)。
+插件注册共享的 Rill 身份、`rill.midi.primary` 偏好和主对话星标；在 Web UI 的聊天输入框旁点击星标可设置主对话，侧栏 Midi Rill 标志旁的 `Main chat` 链接会回到它。项目指令、Skills 和 MCP 只按[项目访问策略](./walkthrough/midi-rill.md)加载，发现策略不是操作系统沙箱。
+
+其他插件由 Pi Roam 原生插件管理器安装和开关，Rill 只转发原生命令并持有操作锁。Git、npm、本地目录和多插件源都可以使用，CLI 与原生 Web Plugins 页面共享同一套源记录和开关状态：
+
+```bash
+./rill midi plugin install git:github.com/badlogic/pi-roam-coordinator --yes
+./rill midi plugin list --json
+./rill midi plugin sources --json
+./rill midi plugin on badlogic.coordinator
+./rill midi plugin off badlogic.coordinator
+./rill midi plugin update
+```
+
+Coordinator 安装并启用后，侧栏出现 `Coordinator` 和 `Activity` 链接，主对话 composer 出现 Coordinator 按钮。主对话和 Coordinator 会话彼此独立，worker 报告只进入 Coordinator 会话；Activity 用公开接口显示等待回答、运行中、停止、失败、不确定、报告待处理和未验证完成等状态，支持 `Guide`、`Stop` 和报告中的 Roam 交付物链接。创建第一个 Coordinator 前应在 Global Session defaults 设置模型，因为 Coordinator 复制父工作区默认值；报告完成不会标为 verified，需要检查线程和文件。Coordinator 仍是普通 Roam 插件，使用 Roam 自己的会话、工具和权限，不继承终端的四档权限模式；实现和边界见[Coordinator 插件、协作与 Activity 日志](./journal/coordinator-plugin.md) 与 [Pi Roam Coordinator 源码研究](./references/pi-roam-coordinator.md)。
 
 升级和恢复由启动器独立管理，不需要同时更新 Rill CLI 本身：
 
 ```bash
-./rill midi upgrade --check   # 只验证候选、补丁和隔离演练，不改动当前安装或服务
+./rill midi upgrade --check   # 只验证候选、适配规则和隔离演练，不改动当前安装或服务
 ./rill midi upgrade           # 备份、切换并验证新版本；失败自动恢复
 ./rill midi rollback          # 验证备份、归档升级后状态并恢复上一版本
 ./rill midi rollback --backup ID
 ```
 
-`upgrade --check` 会查询 npm 最新发布、在 `~/.rill/midi-upgrade/staging` 暂存候选并逐项检查 Node 版本、公开导出、内置插件、补丁文件哈希、插件类型检查以及一次性 profile 的启动和 HTTP/插件演练；当前版本与最新版本相同时执行独立重装验证，并明确说明没有跨版本迁移。`upgrade` 在 `~/.rill/midi-upgrade/backups/<id>` 备份停止后的 profile、Skills、vault key、插件、补丁和两套程序目录，以 SQLite `VACUUM INTO` 快照并通过 `integrity_check`，切换后在原端口启动检查；切换前失败保持原版本，切换后失败会归档失败状态并恢复备份。`rollback` 会先把升级后的数据保存在 `~/.rill/midi-upgrade/archives/preserved-*`，再恢复程序和匹配的 vault key；未完成的事务会阻止普通 `rill midi` 命令，并提示先用 rollback 清理。Step 1.6 已在一次性 HOME 和真实 npm 1.12.0 上完成验证，但没有真实更新版本可做跨版本生产迁移；步骤 2.1 也在一次性 HOME 上验证了 Coordinator 插件的安装、开关、备份恢复和同版本更新。详细命令、事务状态和限制见[交互式 Midi Rill](./walkthrough/midi-rill.md) 与 [Pi Roam 升级维护](./references/pi-roam.md)。
+`upgrade --check` 会查询 npm 最新发布、在 `~/.rill/midi-upgrade/staging` 暂存候选并逐项检查 Node 版本、公开导出、内置插件、版本无关适配规则、每个已安装插件源的 `plugin check` 以及一次性 profile 的启动、插件加载和 HTTP 演练；当前版本与最新版本相同时执行独立重装验证，并明确说明没有跨版本迁移。`upgrade` 在 `~/.rill/midi-upgrade/backups/<id>` 备份停止后的 profile、Skills、vault key、原生插件源/副本/开关、适配规则和两套程序目录，以 SQLite `VACUUM INTO` 快照并通过 `integrity_check`；systemd 用户 unit 管理的服务通过 `systemctl --user` 停止、启动和重启，切换后在原端口检查；切换前失败保持原版本，切换后失败会归档失败状态并恢复备份。`rollback` 会先把升级后的数据保存在 `~/.rill/midi-upgrade/archives/preserved-*`，再恢复程序、匹配的 vault key、内部插件链接并报告缺失的外部本地插件目录；未完成的事务会阻止普通 `rill midi` 命令，并提示先用 rollback 清理。2026-12-31 的生产部署已通过升级路径运行真实 npm 1.12.0 的版本无关适配，并恢复 Coordinator 原生源链接；没有真实更新的官方版本可用于跨版本迁移。详细命令、事务状态和限制见[交互式 Midi Rill](./walkthrough/midi-rill.md) 与 [Pi Roam 升级维护](./references/pi-roam.md)。
 
 ## 不需要真实模型即可验证
 
@@ -341,4 +343,4 @@ npm run typecheck
 npm test
 ```
 
-测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`，覆盖 Pi 库层 Agent Loop、原生对话适配器、共享运行时和会话默认、Durable 任务日记、项目指令与 Skills、本地 MCP、全局 `rill` 与四种权限模式及审批通道、真实启动器和 tmux 聊天、保存任务准入/取消/崩溃恢复、后台 worker 委派/工作线/并发队列/只读恢复/结果匹配/重启/MCP 未知、工作区文件工具与 Bubblewrap，以及 Midi Rill 启动器/补丁/插件、托管 Coordinator 插件布局与生命周期和独立升级回滚。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试跳过，没有 `strace` 时跟踪测试跳过。`packages/cli/test/chat.live.ts`、`context.live.ts`、`identity.live.ts`、`mcp.live.ts`、`resources.live.ts`、`task.live.ts` 和 `thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。本次文档更新在源码基线 `da31b7a` 上实际运行了完整离线套件（结果见[如何验证当前实现](./engineering/testing.md)）；测试覆盖什么、没有覆盖什么，见该页；真实模型验收与各阶段记录见[Harness 验收](./engineering/harness-acceptance.md)和[开发日志](./journal/phase-3-step-3.md)。
+测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`，覆盖 Pi 库层 Agent Loop、原生对话适配器、共享运行时和会话默认、Durable 任务日记、项目指令与 Skills、本地 MCP、全局 `rill` 与四种权限模式及审批通道、真实启动器和 tmux 聊天、保存任务准入/取消/崩溃恢复、后台 worker 委派/工作线/并发队列/只读恢复/结果匹配/重启/MCP 未知、工作区文件工具与 Bubblewrap，以及 Midi Rill 启动器/环境继承/版本无关适配/原生插件布局/Activity/Coordinator 入口和独立升级回滚。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试跳过，没有 `strace` 时跟踪测试跳过。`packages/cli/test/chat.live.ts`、`context.live.ts`、`identity.live.ts`、`mcp.live.ts`、`resources.live.ts`、`task.live.ts` 和 `thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。本次文档更新在源码基线 `520fdbf` 上实际运行了完整离线套件：174 个测试全部通过，其中 33 个是 Midi 测试（结果见[如何验证当前实现](./engineering/testing.md)）；测试覆盖什么、没有覆盖什么，见该页；真实模型验收与各阶段记录见[Harness 验收](./engineering/harness-acceptance.md)和[开发日志](./journal/coordinator-plugin.md)。

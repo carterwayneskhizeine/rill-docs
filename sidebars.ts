@@ -22,7 +22,7 @@ const sidebars: SidebarsConfig = {
       'walkthrough/midi-rill',
     ]},
     {type: 'category', label: '工程实践', items: ['engineering/testing', 'engineering/harness-acceptance']},
-    {type: 'category', label: '参考项目', items: ['references/index', 'references/pi-ecosystem', 'references/earendil-works', 'references/pi-roam', 'references/pi-roam-coordinator', 'references/minimax-code']},
+    {type: 'category', label: '参考项目', items: ['references/index', 'references/pi-ecosystem', 'references/earendil-works', 'references/pi-roam', 'references/minimax-code']},
     {type: 'category', label: '开发日志', items: [
       'journal/phase-1-step-1',
       'journal/phase-1-step-2',
@@ -41,7 +41,6 @@ const sidebars: SidebarsConfig = {
       'journal/phase-3-step-3',
       'journal/roam-adoption',
       'journal/cli-permissions-and-upgrades',
-      'journal/coordinator-plugin',
       'journal/midi-native-plugins-and-adaptation',
     ]},
     {type: 'category', label: 'API 参考', items: [

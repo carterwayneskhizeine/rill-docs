@@ -60,7 +60,7 @@ interface ModelAdapter {
 主对话回合现在由共享对话适配器 [`conversation.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/conversation.ts) 通过 Pi Durable 和 `builtinModels()` 直接运行：Durable 选择模型并调用被 Rill 替换的 `streamSimple` / `completeSimple`，Rill 用 `sessionId` 找到当前内存 launch，绑定密钥、预算、系统提示词、事件和错误脱敏。`ModelAdapter.open()` 不负责这个主回合循环，它仍用于：
 
 - **命令行与聊天目录**：`rill model --list` 和聊天 `/model` 用 `list()` 列出所有内置 `provider/id`，用 `capabilities()` 读取显示名、窗口、最大输出、推理支持和思考档位；
-- **密钥管理与显示**：`piAdapter()` 暴露支持的供应商集合（`providers`）、当前推理档位 `thinking()` 和进程内设置 `setThinking()`；`/login`、`/logout`、`/status` 和页脚使用 `auth.ts` 的 `sources()` / `updateKey()` / `credentialFilter()`；
+- **密钥管理与显示**：`piAdapter()` 暴露支持的供应商集合（`providers`）、当前推理档位 `thinking()` 和进程内设置 `setThinking()`；`/login`、`/logout`、`/session` 和页脚使用 `auth.ts` 的 `sources()` / `updateKey()` / `credentialFilter()`；
 - **建议消息**：聊天在回合结束后调用 [`suggestNextMessage()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/suggestion.ts#L122-L167)，通过 `adapter.open()` 发一次无工具、无系统提示的受限请求。
 
 `ModelRequest.prompt` 保留在类型中并随建议请求传入；`piAdapter.open()` 实际只读取 `model`、`sessionId`、`signal`，用 `sessionId` 作为 Pi AI 的供应商会话标识（测试检查 OpenCode 请求头）。建议请求使用 `${sessionId}:suggestion:${turnId}`，与主对话的 `ProviderDoc.sessionId` 分开。

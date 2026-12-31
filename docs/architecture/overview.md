@@ -2,9 +2,9 @@
 title: 当前架构
 ---
 
-源码基线：[`520fdbf`](https://github.com/carterwayneskhizeine/rill-agent/tree/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0)。
+源码基线：[`a360db5`](https://github.com/carterwayneskhizeine/rill-agent/tree/a360db5911399266869808a2f39030b27398fb3c)。
 
-当前仓库维护两个产品：终端 Rill CLI 由三个客户端（`rill model`、`rill chat`、`rill task`）、全局 `rill` 入口、一个本地运行时和它们共享的库组成；Midi Rill 是单独安装的 `@earendil-works/pi-roam` 应用，由 `rill midi` 启动器在私有 profile 中运行，通过一个随仓库分发的 Roam 插件提供 Rill 身份、主对话入口、Coordinator 链接和 Activity 视图，其他插件由 Pi Roam 原生插件管理器安装和开关。两者共享 `packages/midi/identity.ts` 的身份文本，但各自拥有独立的运行时记录，互不读写对方数据库。`package.json` 的运行时依赖是 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`、`@earendil-works/pi-tui`、`@earendil-works/pi-durable`、`@earendil-works/chord` 和 `proper-lockfile`；包版本采用日期形式 `YY.MMDD.N`（当前为 `26.1227.1`）。
+当前仓库维护两个产品：终端 Rill CLI 由三个客户端（`rill model`、`rill chat`、`rill task`）、全局 `rill` 入口、一个本地运行时和它们共享的库组成；Midi Rill 是单独安装的 `@earendil-works/pi-roam` 应用，由 `rill midi` 启动器在私有 profile 中运行，通过一个随仓库分发的 Roam 插件提供 Rill 身份、模型区段和主对话入口，其他插件由 Pi Roam 原生插件管理器安装和开关。两者共享 `packages/midi/identity.ts` 的身份文本，但各自拥有独立的运行时记录，互不读写对方数据库。`package.json` 的运行时依赖是 `@earendil-works/pi-ai`、`@earendil-works/pi-agent-core`、`@earendil-works/pi-coding-agent`、`@earendil-works/pi-mcp`、`@earendil-works/pi-schema`、`@earendil-works/pi-tui`、`@earendil-works/pi-durable`、`@earendil-works/chord` 和 `proper-lockfile`；包版本采用日期形式 `YY.MMDD.N`（当前为 `26.1227.1`）。
 
 Pi Durable 是 Rill 的对话、工具调用、压缩、等待和任务调度运行时。一个常驻的 Linux 进程通过 Unix socket 为所有保存会话、聊天、保存任务和后台 worker 服务，并用一个 SQLite 数据库保存全部记录；普通 `rill model` 不带会话参数时在客户端内存里使用同一套对话适配器，不触碰共享数据库。入口、包和测试各自负责一段职责：
 
@@ -56,7 +56,7 @@ flowchart TD
 | 路径 | 职责 |
 |---|---|
 | [rill](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/rill#L1-L50) | Bash 启动器：识别 `model`、`chat`、`task`、`runtime`、`midi` 子命令；无子命令时以当前目录作为 `--workspace` 启动 `chat.ts`，已有 `--workspace` 时原样透传；`chat` 清除 Pi TUI 调试变量，`runtime` 启动前台运行时或发送 `stop`，`midi` 清除 `NODE_OPTIONS` 后把继承环境交给 `midi.ts` |
-| [packages/cli/src/runtime-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/runtime-server.ts#L54-L115) | 本地运行时：独占 `runtime.lock`、检查 `~/.rill` 和数据库文件权限、移除陈旧 socket、打开共享 `Harness`、恢复时中止失去启动权限的原生运行并排除未回答输入、提供按行 JSON 的 socket 操作表；每条连接维护 `Channel`，处理 `{ permission: { mode } }`、`{ approval: { id, decision } }` 和 `cancel` |
+| [packages/cli/src/runtime-server.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/a360db5911399266869808a2f39030b27398fb3c/packages/cli/src/runtime-server.ts) | 本地运行时：独占 `runtime.lock`、检查 `~/.rill` 和数据库文件权限、移除陈旧 socket、打开共享 `Harness`、恢复时中止失去启动权限的原生运行并排除未回答输入、提供按行 JSON 的 socket 操作表（含 `rename`、`transcript`、`branch`、`compact`）；每条连接维护 `Channel`，处理 `{ permission: { mode } }`、`{ approval: { id, decision } }` 和 `cancel` |
 | [packages/cli/src/runtime-client.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/runtime-client.ts#L7-L138) | 客户端连接：按需启动分离的运行时进程、发送 `{ op, args }` 并转发事件与结果、接收审批帧并回调 `approve`、通过写 `cancel` 行取消当前请求、收集环境密钥、`rill model` 未保存回合的内存路径 |
 | [packages/cli/src/runtime-path.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/runtime-path.ts#L6-L20) | 私有 `~/.rill` 目录与 `runtime.sqlite`、`runtime.lock`、`runtime.sock` 路径检查 |
 | [packages/cli/src/terminal.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/terminal.ts#L15-L120) | 单回合客户端：解析参数、列出模型或会话、校验工作区授权与 `--mcp-config`、`RILL_CONTEXT_WINDOW`，准备并关闭工作区，把事件格式化为 stdout 文本、stderr JSON 和退出码 |
@@ -69,10 +69,10 @@ flowchart TD
 | [packages/cli/src/midi-plugin.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/midi-plugin.ts#L7-L32) | Midi 插件部署：把 `packages/midi/` 的源码和生成的 logo 暂存到 profile 的 `plugins/rill-midi/`，拒绝覆盖没有 `.rill-plugin` 标记的未管理目录 |
 | [packages/cli/src/midi-managed.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/midi-managed.ts#L30-L497) | 原生插件记录辅助：读取 `plugin-sources/` 直接子链接、识别包内 `plugin.json`、标记内外部源和缺失目标；在原生链接存在时把旧 `.rill-managed-plugins.json` 改名为迁移记录 |
 | [packages/cli/src/midi-plugin-lifecycle.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/midi-plugin-lifecycle.ts#L149-L462) | 原生插件生命周期：转发原生 `plugin` 命令和 `apply`，修改类动作持有操作锁，按原生 pending 状态通过 `systemctl --user` 或 Roam 重启；单独部署 `rill.midi` 后调用原生 Apply |
-| [packages/midi](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/midi) | Roam 插件源码：`server.ts` 注册 `rill.midi.primary` 偏好，`worker.ts` 包装身份并增加当前模型区段，`web.tsx` 添加主对话星标、Coordinator 和 Activity 入口；`coordinator.ts`、`activity.ts`、`activity-view.tsx` 和 `messages.ts` 使用公开接口渲染 Activity；`identity.ts` 是 CLI 与 Midi 共用的 Rill 身份文本 |
-| [packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/chat.ts#L103-L856) | 交互式客户端：解析权限模式与旧授权，在备用屏幕中维护当前会话、模型覆盖、推理档位、权限状态、资源、MCP 状态、建议、后台任务计数和结果通知，处理 `/permissions`、`/tasks` 等斜杠命令、审批框、按键取消和进程信号 |
+| [packages/midi](https://github.com/carterwayneskhizeine/rill-agent/blob/a360db5911399266869808a2f39030b27398fb3c/packages/midi) | Roam 插件源码：`server.ts` 注册 `rill.midi.primary` 偏好，`worker.ts` 包装身份并增加当前模型区段，`web.tsx` 添加主对话星标和侧栏 `Main chat` 入口；`identity.ts` 是 CLI 与 Midi 共用的 Rill 身份文本 |
+| [packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/a360db5911399266869808a2f39030b27398fb3c/packages/cli/src/chat.ts) | 交互式客户端：解析权限模式与旧授权，在备用屏幕中维护当前会话、模型覆盖、推理档位、权限状态、资源、MCP 状态、建议、后台任务计数和结果通知，处理 `/permissions`、`/tasks`、`/name`、`/tree`、`/fork`、`/compact`、`/export`、`/trust`、`/reload`、`/settings` 等斜杠命令、审批框、按键取消和进程信号；通过 `chat-view.ts`、`files.ts` 提供 `@` 文件候选，通过 `chat-files.ts` 管理项目信任记录和 Markdown 导出 |
 | [packages/cli/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/src/task.ts#L64-L222) | 任务 CLI：`create`、`dispatch`、`list`、`wait`、`show`、`run`、`resume`、`cancel`，支持 `--workline` 的派发、筛选和等待，拒绝错位选项，输出 JSON、模型文本和退出码 |
-| [packages/agent/src/conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/conversation.ts#L308-L564) | 共享对话适配器：打开和查询会话、`Location` 与工作区默认会话、把 Durable 模型流包装为带预算/密钥/事件/脱敏的 `streamSimple`、每回合安装工具与钩子 extension、提交输入并等待结果、维护摘要用量、提供 `delegate`/`task_status` 协调和当前报告摘要 |
+| [packages/agent/src/conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/a360db5911399266869808a2f39030b27398fb3c/packages/agent/src/conversation.ts) | 共享对话适配器：打开和查询会话、`Location` 与工作区默认会话、`rill.title` 会话名称、原始 `transcript()` 与 `fork()` 分支、手动压缩模式、把 Durable 模型流包装为带预算/密钥/事件/脱敏的 `streamSimple`、每回合安装工具与钩子 extension、提交输入并等待结果、维护摘要用量、提供 `delegate`/`task_status` 协调和当前报告摘要 |
 | [packages/agent/src/system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/system-prompt.ts#L1-L46) | 主系统提示词：从 `packages/midi/identity.ts` 导入共享 Rill 身份，附加模型 ID、`RILL_SYSTEM_PROMPT`、工作区权限、项目指令、Skill 目录和选中 Skill 正文；定义 `delegate`、`task_status` 工具与委派说明 |
 | [packages/agent/src/task.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/task.ts#L24-L139) | 任务准入与控制：`createTask()` 在源会话事务中创建任务/工作线子任务、worker conversation 和被动准入收据；`inspect()` 状态投影（含 `queued`/`waiting`）；`startTask()` 读取内存授权并用 `Continue` 信号唤醒；`cancelTask()`、`runTask()`、`dispatchTask()`、`resumeWorker()`、`workerStatus()`、`currentResult()`、`activity()`、`acknowledge()` 与 `coordination()` |
 | [packages/agent/src/task-phase.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/task-phase.ts#L21-L299) | `rill.task` v1 定义：`start`/`recover` 阶段、`EvidenceDoc` 文档族、`Continue` 信号、`abort` 处理、attempt 提示词，以及在 attempt 中调用 `conversations.run()` 并提交证据和结果收据；影响后台 worker 的两槽并发队列也在这里 |
@@ -104,8 +104,8 @@ flowchart TD
     L --> S["~/.local/share/rill-midi-patched/（版本无关规则）"]
     S --> R
     R --> D["~/.rill/roam/server/store.sqlite 与 workers/"]
-    R --> P["plugins/rill-midi：identity / primary / Coordinator 与 Activity 入口"]
-    R --> MP["plugin-copies/<copy>/package + plugin-sources 链接：原生插件（含 Coordinator）"]
+    R --> P["plugins/rill-midi：identity / primary / Main chat 入口"]
+    R --> MP["plugin-copies/<copy>/package + plugin-sources 链接：原生插件"]
     R --> G["发现策略：AGENTS.md、Skill 根、MCP Settings、.exclude .pi"]
     L --> UP["~/.rill/midi-upgrade：staging / backups / archives / 事务锁"]
     UP --> R
@@ -116,7 +116,7 @@ flowchart TD
 - **独立 profile。** `rill midi` 在调用 Roam 前解析真实 HOME，把绝对路径 `~/.rill/roam/` 作为 `--dir` 传入，并核对 `paths --json` 的全部路径。子进程在继承的用户环境上去掉 `PI_*` 和 `NODE_OPTIONS`，替换为 profile 内的私有 `HOME`、XDG 目录、临时目录和 Node 编译缓存，保留用户 `PATH`、代理、locale、导出的变量和工具设置；未导出 `TAVILY_API_KEY` 时从私有 `~/.tavily/config.json` 只读取 `api_key` 并传入原生变量，错误不打印环境值。
 - **profile 与原生配置。** profile 目录必须私有且属于当前用户，空目录会写入 `.rill-profile` 标记；`plugin-sources/` 的直接子符号链接可指向内部副本或外部本地目录，`plugin-copies/` 可保留原生副本和包管理器链接，其他位置的符号链接、硬链接和 `.pi` 条目拒绝。`pi.json` 保留 Roam 原生插件源、开关和更新字段，但强制 host 为 `127.0.0.1` 并确保 `pi.shell-env`、`pi.ssh`、`pi.radius` 关闭，`pi.prompt` 和 `pi.mcp` 保持启用；旧版锁定配置自动迁移，其他内容拒绝且不打印原值。`/etc/pi` 设备策略目录存在时拒绝启动。
 - **适配规则与发现策略。** 官方 npm 包保持只读；`rill midi patch apply` 校验 `rules.json` 的源文件哈希，把副本暂存到 `~/.local/share/rill-midi-patched/`，应用 19 个路径的精确替换、上下文 diff 和新增模块，并写入上游/适配后哈希与规则集哈希。启动器每次生命周期命令都验证官方布局、marker、全部哈希和当前规则集，不匹配时直接拒绝。规则在路径、`stat`、读取、watch 和预热扫描之前读取 `PI_ROAM_DISCOVERY`，只允许工作目录的 `AGENTS.md`/`CLAUDE.md`、有序 Skill 根和本地文件排除列表，并禁用 MCP 文件来源；原生 Settings MCP 服务器仍可用。
-- **Rill 插件与原生插件。** `packages/midi/` 是唯一随仓库分发的 Roam 插件，使用 `@earendil-works/pi-roam/v1` 的 server、worker 和 web 契约：服务端为每个人注册可空的会话 ID 偏好 `primary`；worker 在 `identity` 区段包装 Roam 渲染文本，替换平台介绍而不复制 Roam 的状态机制；Web 端添加主对话星标、侧栏 `Main chat`、Coordinator/Activity 链接和主对话 Coordinator 按钮。其他插件由 Roam 原生管理器安装、复制、链接和开关；Rill 只转发命令并持有操作锁，不维护第二套允许列表或插件数据库。Coordinator 的会话、线程和任务仍属于 Roam，不是第二套 Rill 运行时；Activity 只读公开接口，不保存状态或验证记录。
+- **Rill 插件与原生插件。** `packages/midi/` 是唯一随仓库分发的 Roam 插件，使用 `@earendil-works/pi-roam/v1` 的 server、worker 和 web 契约：服务端为每个人注册可空的会话 ID 偏好 `primary`；worker 在 `identity` 区段包装 Roam 渲染文本，替换平台介绍而不复制 Roam 的状态机制；Web 端添加主对话星标、侧栏 `Main chat` 和主对话星标按钮。其他插件由 Roam 原生管理器安装、复制、链接和开关；Rill 只转发命令并持有操作锁，不维护第二套允许列表或插件数据库。插件源检查读取包内 `plugin.json`，也读取包根 `package.json` 的 `chord.plugins` 清单。
 - **独立升级与恢复。** `rill midi upgrade --check` 在 `~/.rill/midi-upgrade/staging` 暂存候选并检查 Node 版本、公开导出、内置插件、版本无关适配规则、已安装插件源的 `plugin check` 和一次性 profile 的原生安装/启动/HTTP/插件演练，不修改当前安装、profile 或服务。`upgrade` 在 `~/.rill/midi-upgrade` 持有锁和事务记录，停止旧服务后用 `VACUUM INTO` 备份每个 SQLite 快照并校验 `integrity_check`，同时保存 Skills、vault key 目录、适配规则和标记、`rill.midi` 插件源、原生插件链接/副本/开关和两套程序目录；内部链接保存为相对路径，外部本地目录只记录依赖并在恢复时报告缺失。切换后检查 HTTP、服务状态、数据库完整性和所有已安装插件状态，失败则把失败状态归档到 `archives/failed-*` 并自动恢复备份。`rollback` 先把升级后的状态归档到 `archives/preserved-*`，再恢复匹配的 vault key、程序和插件，未完成事务期间普通 `rill midi` 命令会拒绝运行并提示先执行 rollback。systemd 用户 unit 管理的服务通过 `systemctl --user` 停止、启动或重启，临时 profile 使用 Roam 原生控制。
 - **共享和隔离。** CLI 与 Midi 共用 `identity.ts` 的身份文本；`~/.rill/skills/` 是两者共同的用户级 Skill 目录，但 CLI 的项目 Skills 仍需 `--trust-project`，Midi 则以打开项目文件夹作为该会话的授权。两边的记录库、任务和授权保持独立，跨界面交接仍未实现。
 
@@ -137,7 +137,7 @@ flowchart TD
 | `conversations` 与 `entries` | 数值型原生 conversation ID、归属关系、每条对话的 transcript 和上下文编辑；worker 历史从空开始 |
 | `tasks` | Durable 的原生生成、工具和压缩任务，Rill 的 `rill.task` 保存任务、检查点、信号和终态，以及 `rill.workline` 工作线父任务 |
 | `submissions` | 用户输入、等待与结算状态、按会话划分的 request ID，以及被动的任务准入和结果收据 |
-| `documents` 与 `document_revisions` | `Location`、`WorkspaceConversations`、`SummaryUsage`、`LiveDoc`、`Displayed` 等会话级文档，按原生任务 ID 保存的 `EvidenceDoc` 文档族，以及按会话和名字保存的 `rill.workline-owner` 文档族 |
+| `documents` 与 `document_revisions` | `Location`、`Title`、`WorkspaceConversations`、`SummaryUsage`、`LiveDoc`、`Displayed` 等会话级文档，按原生任务 ID 保存的 `EvidenceDoc` 文档族，以及按会话和名字保存的 `rill.workline-owner` 文档族 |
 
 [`Location`](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/agent/src/conversation.ts#L38-L40) 记录 `cwd`、`workspace`、`role`（`main`、`chat`、`worker`）和创建时间。第一个启动默认聊天的位置绑定根会话；其他工作区各有独立、稳定的默认会话；`/new` 创建新的 `ownerless` 会话。`riff model` 的未保存回合也调用 `open()`，但存储在内存里，结束后丢弃。
 
@@ -173,7 +173,7 @@ flowchart TD
 
 ## 当前状态与限制
 
-Phase 1 的六个步骤、Phase 2 的第 1–4 步、终端布局与模型管理、全局 `rill` 入口与交互式[权限模式](../walkthrough/permissions.md)，以及 Phase 3 的第一步（保存任务与恢复）、第二步（后台工作）和第三步（工作线与委派）已经完成并有脚本化或真实模型记录；详见[权限与升级日志](../journal/cli-permissions-and-upgrades.md)、[Phase 3 第二步日志](../journal/phase-3-step-2.md) 和 [第三步日志](../journal/phase-3-step-3.md)。Midi Rill 的安装、隔离服务与 owner 登录、原生模型会话、身份与主对话插件、项目指令/Skills/MCP 发现策略、独立的[升级与恢复流程](../walkthrough/midi-rill.md)（步骤 1.6）、Coordinator 主对话入口与真实模型协作（步骤 2.2）、[Activity 页面](../journal/coordinator-plugin.md)（步骤 2.3），以及环境继承、原生插件管理和版本无关适配（步骤 2.4）已经完成；生产服务已通过升级路径部署这些能力。Phase 2 第五步的 Harness 效率仍在进行：当前有由 `RILL_HISTORY=1` 显式启用、且会话已有摘要时出现的实验性 `history` 工具，默认关闭。
+Phase 1 的六个步骤、Phase 2 的第 1–4 步、终端布局与模型管理、全局 `rill` 入口与交互式[权限模式](../walkthrough/permissions.md)，以及 Phase 3 的第一步（保存任务与恢复）、第二步（后台工作）和第三步（工作线与委派）已经完成并有脚本化或真实模型记录；详见[权限与升级日志](../journal/cli-permissions-and-upgrades.md)、[Phase 3 第二步日志](../journal/phase-3-step-2.md) 和 [第三步日志](../journal/phase-3-step-3.md)。Midi Rill 的安装、隔离服务与 owner 登录、原生模型会话、身份与主对话插件、项目指令/Skills/MCP 发现策略、独立的[升级与恢复流程](../walkthrough/midi-rill.md)（步骤 1.6），以及环境继承、原生插件管理和版本无关适配（步骤 2.4）已经完成；生产服务已通过升级路径部署这些能力。终端聊天还支持 `@` 工作区文件引用、会话命名/分支/导出/手动压缩、持久化项目信任与集中设置。Phase 2 第五步的 Harness 效率仍在进行：当前有由 `RILL_HISTORY=1` 显式启用、且会话已有摘要时出现的实验性 `history` 工具，默认关闭。
 
 当前运行时的已知限制：
 
@@ -183,6 +183,6 @@ Phase 1 的六个步骤、Phase 2 的第 1–4 步、终端布局与模型管理
 - 文件验证观察的是读取时的字节，外部程序之后仍可修改文件。未知的 MCP 或 Bash 结果必须检查后再显式 `--accept-unknown` 继续；不能撤回已发给外部服务的请求。
 - 旧 JSONL 会话和旧任务数据库保留在原位置供只读查看；当前运行时不为它们自动迁移。
 - 权限模式中的 Full Access 只表示工作区内完整操作和沙箱内 Bash，不提供宿主机系统权限；MCP 仍在沙箱外以服务账号运行。交互审批框只存在于当前聊天进程，后台 worker 遇到需要审批的操作会失败而非等待。`--permissions` 只属于 `rill chat`，headless 的 `rill model` 和 `rill task` 继续使用显式旧授权标志。
-- Midi Rill 的发现策略只限制 Pi 的发现和文件列表元数据，不是操作系统沙箱；配置的 MCP 程序、工具、Shell 命令和第三方插件仍以服务账号权限运行。适配规则只覆盖本地 Node 执行环境，远程 `ExecutionEnv` / Pi Env 尚不支持排除规则。升级/回滚已在一次性 HOME、真实 npm 1.12.0 和隔离 systemd unit 上验证独立重装与恢复，生产已通过升级路径部署版本无关适配；没有真实更新的官方版本可做跨版本生产迁移，也没有对生产服务或数据库执行回滚或破坏性故障注入。Coordinator 已在一次性 profile 上验证安装、开关、真实模型线程协作、pending 报告跨重启、request ID 去重和 Activity，但没有真实更新的已发布版本或跨版本数据库迁移，且不继承终端的四档权限模式；`rill midi` 的 Windows/Termux 转发、公网浏览器登录和 PWA 未验证。[Midi Rill 导读](../walkthrough/midi-rill.md)列出完整边界。
+- Midi Rill 的发现策略只限制 Pi 的发现和文件列表元数据，不是操作系统沙箱；配置的 MCP 程序、工具、Shell 命令和第三方插件仍以服务账号权限运行。适配规则只覆盖本地 Node 执行环境，远程 `ExecutionEnv` / Pi Env 尚不支持排除规则。升级/回滚已在一次性 HOME、真实 npm 1.12.0 和隔离 systemd unit 上验证独立重装与恢复，生产已通过升级路径部署版本无关适配；没有真实更新的官方版本可做跨版本生产迁移，也没有对生产服务或数据库执行回滚或破坏性故障注入。第三方 Roam 插件在用户容器内以服务账号权限运行，不继承终端的四档权限模式；`rill midi` 的 Windows/Termux 转发、公网浏览器登录和 PWA 未验证。[Midi Rill 导读](../walkthrough/midi-rill.md)列出完整边界。
 
 自动 Skill 学习、个人记忆、外部编码代理适配器（Phase 3 第 4 步）、定时跟进（第 5 步）、额外客户端、远程 MCP，以及 Midi 侧的 Automation、外部代理和跨界面交接仍是后续计划，尚未实现。

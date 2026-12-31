@@ -64,7 +64,7 @@ Rill 不会展开环境变量、复制供应商 API 密钥、安装包或拼接 
 5. 检查连接仍为 `connected`、工具总数不超过 128、目录中没有重复的服务器工具名。
 6. 按 `allowedTools` 的顺序逐个查找工具，通过 `createMcpToolName(server, original, taken)` 生成模型可见的安全别名并去重。缺少授权工具、别名冲突、描述不是字符串、输入 Schema 不是对象、包含 Rill 不支持的约束、标记为 `taskSupport: "required"`，或单个授权工具声明 JSON 超过 8 KiB 时，整次连接失败，前一个工具也不会留给模型。
 
-`McpStatus`（[mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/mcp.ts#L100-L105)）在连接过程中通过回调发出：`state` 从 `connecting` 变为 `connected` 或 `failed`，正常关闭后变为 `closed`；`tools` 记录模型别名和服务器原名的对应关系。[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/conversation.ts#L308-L564) 把每次状态变化转成 `{ type: "mcp", status, declarations }` 事件，供聊天页脚权限标签、`/status`、上下文估算和模型声明更新使用。连接失败且未取消时，`run()` 发出 `setupFailure()` 的 `finish` 报告，`reason: "error"`，`modelCalls: 0`。
+`McpStatus`（[mcp.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/mcp.ts#L100-L105)）在连接过程中通过回调发出：`state` 从 `connecting` 变为 `connected` 或 `failed`，正常关闭后变为 `closed`；`tools` 记录模型别名和服务器原名的对应关系。[`conversation.run()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/conversation.ts#L308-L564) 把每次状态变化转成 `{ type: "mcp", status, declarations }` 事件，供聊天页脚权限标签、`/session`、上下文估算和模型声明更新使用。连接失败且未取消时，`run()` 发出 `setupFailure()` 的 `finish` 报告，`reason: "error"`，`modelCalls: 0`。
 
 ## 4. Schema 子集与工具适配
 
@@ -106,7 +106,7 @@ Rill 不会展开环境变量、复制供应商 API 密钥、安装包或拼接 
 - **保存与恢复**：MCP 的**配置和授权**不写进保存对话；服务器工具声明、调用参数和结果像其他工具一样作为消息保存，可能含敏感数据。恢复对话时如果本次启动或 attempt 不重新传 `--mcp-config`，下一回合工具表没有 MCP 工具，模型请求历史中的 MCP 调用会被当前工具表阻断。保存任务在 `ToolJournal` 中记录 MCP 调用的开始、`[name, args]` 的 SHA-256 指纹和结束状态；没有结果的调用或重启时仍为 `started` 的调用直接记为 `unknown`，跨 attempt 拒绝相同成功指纹，恢复规则见[保存的任务与崩溃恢复](./saved-tasks.md)。
 - **后台 worker**：`delegate` 只把当前回合实际连接并授权过的 MCP 工具名（`status.tools.map(tool => tool.original)`）交给 worker，并沿用同一份配置和派发时的权限模式；Read Only worker 拒绝调用，Ask for approval / Approve for me worker 因没有交互客户端而拒绝需要审批的调用，Full Access worker 才能在白名单内派发。worker 的 `allowedTools` 因此不会比源回合宽。worker 过去 attempt 有 MCP 调用时，新 `resume` 必须再次提供 `--mcp-config`，否则任务进入 `waiting` 并休眠；测试验证 MCP 服务器写入了效果但丢失回复后，重启运行时仍只有一条效果、一条未知报告，且不会重放调用。
 
-聊天中，启动时 `mcpStatus` 先显示 `idle`；连接后 `/mcp` 显示服务器、状态、是否为沙箱外的可信程序以及 `original → alias` 映射（连接前只显示启动时允许但未验证的名字）。页脚存在 MCP 时把 `MCP` 放入权限标签；`/status` 显示完整的 `MCP: server · state · N tools`。每个 `send()` 都携带 `mcp` 配置给运行时，因此每个回合重新启动一个服务器进程；`/new` 或 `/resume` 不会沿用之前回合的工具授权或连接。回合结束报告显示 `closed`，连接中断显示 `failed`。tmux 测试覆盖了页脚和 `/status`、取消等待中的 `wait` 调用得到 `Outcome unknown`、之后新回合重新连接，以及 `/new` 后进程退出。
+聊天中，启动时 `mcpStatus` 先显示 `idle`；连接后 `/mcp` 显示服务器、状态、是否为沙箱外的可信程序以及 `original → alias` 映射（连接前只显示启动时允许但未验证的名字）。页脚存在 MCP 时把 `MCP` 放入权限标签；`/session` 显示完整的 `MCP: server · state · N tools`。每个 `send()` 都携带 `mcp` 配置给运行时，因此每个回合重新启动一个服务器进程；`/new` 或 `/resume` 不会沿用之前回合的工具授权或连接。回合结束报告显示 `closed`，连接中断显示 `failed`。tmux 测试覆盖了页脚和 `/session`、取消等待中的 `wait` 调用得到 `Outcome unknown`、之后新回合重新连接，以及 `/new` 后进程退出。
 
 ## 6. 配置与命令
 

@@ -76,7 +76,7 @@ Rill 的工作区工具、`skill`、`history` 和 MCP 适配工具都设置 `con
 - `tool`（`status: checking | running | ok | error | blocked`，可带 `args`、`output`、`diff`、`durationMs`、`unknown`、`exitCode`、`denied`、`detail`）；
 - `usage`（累计 TokenUsage）和 `compaction`（`running | complete | error` 及报告）。
 
-`conversation.run()` 还发出 `mcp`（状态和声明）、`start`（模型和可选会话视图）、`finish`（报告和可选会话视图）和 `rejected`（错误与退出码）。终端只把 `text` 写到 stdout；聊天消费同一套事件显示思考块、流式回复、工具块、压缩提示、页脚、`/status`、MCP 状态和任务计数。`detail` 显示 Skill 名称/来源/资源路径或 MCP 的 `server/tool` 标签；工具状态中的 `denied` 只标记非 MCP 工具错误文本包含 `Denied.` 的未成功结果。
+`conversation.run()` 还发出 `mcp`（状态和声明）、`start`（模型和可选会话视图）、`finish`（报告和可选会话视图）和 `rejected`（错误与退出码）。终端只把 `text` 写到 stdout；聊天消费同一套事件显示思考块、流式回复、工具块、压缩提示、页脚、`/session`、MCP 状态和任务计数。`detail` 显示 Skill 名称/来源/资源路径或 MCP 的 `server/tool` 标签；工具状态中的 `denied` 只标记非 MCP 工具错误文本包含 `Denied.` 的未成功结果。
 
 ## 系统提示词与终端输出 JSON
 
@@ -137,6 +137,6 @@ Rill 的工作区工具、`skill`、`history` 和 MCP 适配工具都设置 `con
 - `rill chat`：启动参数、MCP 配置、工作区或初始会话无效退出 2；回合失败在界面显示并继续等待输入；信号 `SIGINT` 130、`SIGHUP` 129、`SIGTERM` 143、`SIGQUIT` 131，未捕获异常 1，并在 `finally` 恢复终端。空闲 Ctrl+C 保持聊天打开，离开用 `/exit`。
 - `rill task`：见[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md#退出码)；`dispatch`、后台 `resume`、`list --workline` 和 `wait` 在请求成功后退出 0（`wait` 的退出码只表示等待返回，任务状态在返回 JSON 中读取）。
 
-测试清单和边界见[如何验证当前实现](../engineering/testing.md)。本次文档更新在干净的源码基线 `520fdbf` 上运行了完整离线测试套件，174 个测试全部通过（0 失败、0 跳过），其中 33 个是 Midi 测试。
+测试清单和边界见[如何验证当前实现](../engineering/testing.md)。当前基线的测试统计和覆盖范围见该页。
 
 继续阅读：[系统架构](../architecture/overview.md)、[工具循环如何工作](../walkthrough/tool-loop.md)、[一次模型请求如何完成](../walkthrough/model-request.md)、[工作区工具与权限隔离](../walkthrough/workspace-tools.md)、[项目指令与 Skills](../walkthrough/project-instructions-and-skills.md)、[本地 MCP 工具](../walkthrough/mcp-tools.md) 和[后台任务、工作线与委派](../walkthrough/background-tasks.md)。

@@ -2,7 +2,7 @@
 title: 全局命令、权限模式与审批
 ---
 
-源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
+源码基线：[`a360db5`](https://github.com/carterwayneskhizeine/rill-agent/tree/a360db5911399266869808a2f39030b27398fb3c)。
 
 终端 Rill 同时提供基于启动参数的显式授权和全局入口。所有者在项目目录直接运行 `rill` 就能开始聊天，在聊天中用 `/permissions` 在 Ask for approval、Approve for me、Full Access 和 Read Only 之间切换；需要确认的写入、编辑、Bash 或 MCP 调用会弹出审批对话框。策略由代码实施，模型、项目指令、Skills 和历史都不能提高当前模式。本页从启动器读到权限规则、审批通道、工作区沙箱、后台 worker 和测试；工作区文件工具与沙箱细节见[工作区工具与权限隔离](./workspace-tools.md)，TUI 命令和显示见[交互式终端 rill chat](./interactive-chat.md)。
 
@@ -45,7 +45,7 @@ rill --permissions ask
 - 旧的 `--allow-write`、`--allow-bash COMMAND` 继续使用 `legacy` 状态，保持原行为和原精确命令沙箱。
 - 模式只属于当前进程；`/new` 和 `/resume` 保留当前进程选中的模式，但保存对话不保存模式，新进程重新启动时回到自己的启动状态。聊天中切换模式通过 `activeSend({ permission: { mode } })` 通知正在运行的回合，后续工具调用读取新模式。
 
-模式在聊天中的入口是 [`choosePermissions()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat.ts#L332-L351)：`/permissions` 打开 Pi TUI 选择框并高亮当前模式，Esc 保留原值；`/permissions MODE` 直接切换；`applyPermission()` 立即刷新页脚并显示说明。完整状态 `/status` 和页脚由 [status.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/status.ts#L64-L83) 输出模式标签（例如 `Full Access`），没有模式时回到 `Write enabled · Workspace Bash (sandboxed)` 或旧的 `Bash allowed (...)` 摘要。
+模式在聊天中的入口是 [`choosePermissions()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat.ts#L332-L351)：`/permissions` 打开 Pi TUI 选择框并高亮当前模式，Esc 保留原值；`/permissions MODE` 直接切换；`applyPermission()` 立即刷新页脚并显示说明。完整状态 `/session` 和页脚由 [status.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/status.ts#L64-L83) 输出模式标签（例如 `Full Access`），没有模式时回到 `Write enabled · Workspace Bash (sandboxed)` 或旧的 `Bash allowed (...)` 摘要。
 
 ## 3. 代码中的权限门
 
@@ -115,7 +115,7 @@ MCP 服务器是工作区沙箱之外的受信任进程。Read Only 拒绝其工
 
 ## 8. 显示、思考与测试
 
-- 页脚显示模式标签（窄屏缩写 `Ask`、`Approve`）以及可选的 `MCP`；`/status` 的第一行包含模式、分支和 MCP。`/new` 保留当前进程模式，恢复旧会话不恢复旧模式。
+- 页脚显示模式标签（窄屏缩写 `Ask`、`Approve`）以及可选的 `MCP`；`/session` 的第一行包含模式、分支和 MCP。`/new` 保留当前进程模式，恢复旧会话不恢复旧模式。
 - 可见思考默认展开：`ChatView` 用 `thinkingExpanded = true`、`toolExpanded = false` 分别记录状态，`reply` 渲染时 `hideThinkingBlock` 为 false；点击思考区域可折叠为 `Thinking…… ▸ Expand · Ctrl+O`。`Ctrl+O` 在两者都展开时全部折叠，否则全部展开，并决定新块初始状态（[chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat-view.ts#L177-L179)、[设初始状态](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat-view.ts#L421-L427)）。
 - 工具与 CLI 单元测试直接运行权限门和 Bash 规则；tmux 集成测试通过全局链接的 `rill` 在合成工作区验证模式切换、审批、拒绝、重复请求阻止、后台 worker 和恢复不继承 Full Access。源码仓库 `docs/evaluation.md#global-terminal-command-and-permission-modes` 还记录了真实模型的 Ask for approval 写入审批和 Full Access Bash 验证。
 

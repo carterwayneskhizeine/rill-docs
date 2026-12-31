@@ -41,11 +41,11 @@ cd /root/Code/rill-agent && npm test -- --test-concurrency=2
 tests 174, pass 174, fail 0, skipped 0, duration_ms 316222
 ```
 
-套件包含 8 个 CLI 权限测试、8 个 tools 权限测试和 33 个 Midi 测试（8 个启动器、1 个身份、5 个适配规则、4 个原生插件布局、5 个 Activity、2 个 Coordinator 入口、8 个升级/恢复集成）。源码仓库记录的验收范围更广：
+那次运行包含 8 个 CLI 权限测试、8 个 tools 权限测试和 33 个 Midi 测试；后续变更后的当前测试统计见[如何验证当前实现](../engineering/testing.md)。源码仓库记录的验收范围更广：
 
 - 脚本化 tmux 测试覆盖全局 `rill` 从当前目录启动与恢复、四种模式、审批框的批准/拒绝/取消、重复调用阻止、Approve for me 规则、Full Access 工作区沙箱、Read Only、无交互客户端拒绝、Ctrl+C/SIGTERM 处理以及后台 worker 继承模式。
 - 真实模型验收通过全局链接的 `rill` 在一次性 HOME 和合成项目运行 Ask for approval 与 Full Access：Ask 的写文件和 Bash 都经过审批框，独立读取确认文件内容；Full Access 的 Bash 在工作区沙箱中写入 `bash.txt` 并完成中文回复；退出码 0，临时目录没有 `.pi`。未运行实时模型拒绝、取消或后台 worker 派发。
-- Midi Rill 的 2026-12-30 至 2026-12-31 验收覆盖真实 npm 1.12.0 的升级/回滚、隔离 systemd unit、环境继承/Tavily、原生插件源、真实模型 Coordinator 协作和 Activity；生产服务已通过升级路径部署版本无关适配并恢复 Coordinator。具体记录见 [Coordinator 插件、协作与 Activity 日志](./coordinator-plugin.md) 与[原生插件、环境与版本无关适配日志](./midi-native-plugins-and-adaptation.md)。没有真实高于 1.12.0 的发布，因此没有跨版本数据库迁移的真实记录，也没有对生产服务执行回滚或破坏性故障注入。
+- Midi Rill 的 2026-12-30 至 2026-12-31 验收覆盖真实 npm 1.12.0 的升级/回滚、隔离 systemd unit、环境继承/Tavily 和原生插件源；生产服务已通过升级路径部署版本无关适配。具体记录见[原生插件、环境与版本无关适配日志](./midi-native-plugins-and-adaptation.md)。没有真实高于 1.12.0 的发布，因此没有跨版本数据库迁移的真实记录，也没有对生产服务执行回滚或破坏性故障注入。
 
 文档仓库本次运行 `npm run typecheck`、`npm run build -- --out-dir build-next`，并在构建产物中检查页面、链接、Mermaid 和本地搜索；这些检查只验证文档呈现，不代表重新运行了真实模型或真实升级验收。
 

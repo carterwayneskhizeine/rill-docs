@@ -38,7 +38,7 @@ interface TurnWorkspace {
 }
 ```
 
-`rill model` 与 `rill task` 的任务阶段在本次调用中准备一次并在回合结束后关闭根目录描述符；`rill chat` 在启动时准备一份用于本地状态、工具列表和 `/status`，实际执行回合时运行时会在 `conversations.run()` 中按请求里的授权字段重新调用 `prepareWorkspace()`，得到当前真实工作区句柄。两项使用的路径和授权值相同。`prepareWorkspace()` 收到 `permissionMode` 时用 `modeGrant()` 把模式映射为授权：Read Only 是 `write: false, commands: []`，Ask/Approve/Full 是 `write: true, commands: "workspace"`。`write`、`commands` 和 `permissionMode` 保留在 `TurnWorkspace` 中，`/status` 的 `permissionModeLabel()` 和页脚显示当前模式（如 `Full Access`）或旧授权摘要（`Read-only`、`Write enabled · Workspace Bash (sandboxed)`、`Bash allowed (...)`）。`"host"` 仅作为内部兼容分支存在于 `BashCommands` 类型和实现中，当前 CLI 参数不会选择宿主 Bash。
+`rill model` 与 `rill task` 的任务阶段在本次调用中准备一次并在回合结束后关闭根目录描述符；`rill chat` 在启动时准备一份用于本地状态、工具列表和 `/session`，实际执行回合时运行时会在 `conversations.run()` 中按请求里的授权字段重新调用 `prepareWorkspace()`，得到当前真实工作区句柄。两项使用的路径和授权值相同。`prepareWorkspace()` 收到 `permissionMode` 时用 `modeGrant()` 把模式映射为授权：Read Only 是 `write: false, commands: []`，Ask/Approve/Full 是 `write: true, commands: "workspace"`。`write`、`commands` 和 `permissionMode` 保留在 `TurnWorkspace` 中，`/session` 的 `permissionModeLabel()` 和页脚显示当前模式（如 `Full Access`）或旧授权摘要（`Read-only`、`Write enabled · Workspace Bash (sandboxed)`、`Bash allowed (...)`）。`"host"` 仅作为内部兼容分支存在于 `BashCommands` 类型和实现中，当前 CLI 参数不会选择宿主 Bash。
 
 工作区必须位于 `~/.rill` 之外：[`checkWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/ai/src/auth.ts#L13-L18) 拒绝工作区等于或包含 `~/.rill`，否则本地密钥、会话和任务数据库会落在可读写甚至可执行 Bash 的工作区内。失败时会关闭刚打开的目录描述符。
 

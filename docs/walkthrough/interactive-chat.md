@@ -2,11 +2,11 @@
 title: 交互式终端 rill chat
 ---
 
-源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
+源码基线：[`a360db5`](https://github.com/carterwayneskhizeine/rill-agent/tree/a360db5911399266869808a2f39030b27398fb3c)。
 
-`rill model` 一次调用只跑一个回合，适合脚本和一次性任务。持续工作需要在同一个终端里连续对话、随时查看当前工作区和权限、在回合进行中取消，并且让模型、工具、资源和持久化规则与 headless 客户端完全一致。`rill chat` 通过常驻本地运行时打开工作区的默认保存会话，在备用屏幕 TUI 中显示流式回复、可见思考、工具区块、状态栏和通知；它还会显示后台任务计数并通过 `/tasks` 管理工作。全局 `rill` 命令不带子命令时会在当前目录启动同一套聊天，并透传其他参数。权限模式、审批对话框和后台继承规则见[权限模式与审批](./permissions.md)，工作区工具与沙箱实现见[工作区工具与权限隔离](./workspace-tools.md)，会话存储见[会话保存与恢复](./saved-sessions.md)，建议消息见[建议下一条消息](./suggestions.md)，后台任务、工作线与状态查询见[后台任务、工作线与委派](./background-tasks.md)，项目指令与 Skills 见[项目指令与 Skills](./project-instructions-and-skills.md)，MCP 见[本地 MCP 工具](./mcp-tools.md)。
+`rill model` 一次调用只跑一个回合，适合脚本和一次性任务。持续工作需要在同一个终端里连续对话、随时查看当前工作区和权限、在回合进行中取消，并且让模型、工具、资源和持久化规则与 headless 客户端完全一致。`rill chat` 通过常驻本地运行时打开工作区的默认保存会话，在备用屏幕 TUI 中显示流式回复、可见思考、工具区块、状态栏和通知；它还会显示后台任务计数并通过 `/tasks` 管理工作，支持 `@` 工作区文件引用、会话命名与分支、手动压缩、私有 Markdown 导出、持久化项目信任和集中设置。全局 `rill` 命令不带子命令时会在当前目录启动同一套聊天，并透传其他参数。权限模式、审批对话框和后台继承规则见[权限模式与审批](./permissions.md)，工作区工具与沙箱实现见[工作区工具与权限隔离](./workspace-tools.md)，会话存储见[会话保存与恢复](./saved-sessions.md)，建议消息见[建议下一条消息](./suggestions.md)，后台任务、工作线与状态查询见[后台任务、工作线与委派](./background-tasks.md)，项目指令与 Skills 见[项目指令与 Skills](./project-instructions-and-skills.md)，MCP 见[本地 MCP 工具](./mcp-tools.md)。
 
-本页沿着一次启动、一次输入和一次权限变更，从 `chat.ts` 读到对话适配器、审批通道、事件、渲染、后台结果与通知确认、斜杠命令和终端清理。
+本页沿着一次启动、一次输入和一次权限变更，从 `chat.ts` 读到对话适配器、审批通道、事件、渲染、后台结果与通知确认、斜杠命令、会话操作和终端清理。
 
 ## 1. 启动与共享回合入口
 
@@ -18,11 +18,11 @@ title: 交互式终端 rill chat
 4. 创建 `piAdapter()`，用于列出模型、读取能力、管理本地密钥和生成建议。没有 `--session` 时，默认模型必须存在于模型目录中。
 5. 用 `readMcpConfig()` 和 `contextWindowLimit()` 校验 MCP 配置和 `RILL_CONTEXT_WINDOW`，再调用 `prepareWorkspace()` 打开工作区根目录并组装本轮可授权工具；失败返回 2。模式启动时把 `permissionMode` 交给 [`prepareWorkspace()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/execute.ts#L71-L87)，由 `modeGrant()` 派生写权限和 `BashCommands = "workspace"` 或只读工具；旧授权路径不传模式。
 6. 通过 `runtime-client.ts` 的 `call("read", [sessionID, { cwd: path, workspace: path }])` 读取指定会话，或 `call("main", [{ cwd: path, workspace: path }])` 获取该工作区的默认保存会话。`path` 是工作区目录描述符的真实路径；`Location` 也使用同一个真实路径，所以从任意目录启动都能找到同一工作区的会话。
-7. 把工作区句柄、初始会话、模型覆盖、窗口限制、建议开关、项目信任、MCP 配置和 `PermissionState` 交给 [`chat()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat.ts#L103-L137)，退出后关闭根目录描述符。
+7. 把工作区句柄、初始会话、模型覆盖、窗口限制、建议开关、项目信任、MCP 配置和 `PermissionState` 交给 [`chat()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat.ts#L103-L137)，退出后关闭根目录描述符。`chat()` 创建 `ChatView` 时传入工作区根句柄供 `@` 文件搜索使用，并在 `--trust-project` 为假时从 `~/.rill/trust/` 读取该项目已保存的信任记录。
 
 `chat()` 中的每次发送都调用 [`runTurn()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/runtime-client.ts#L110-L128)，也就是运行时的 `turn` 操作，而不是在客户端进程里直接调用模型。运行时用共享的 `conversations.run()` 执行模型、工具、压缩和提交；`chat.ts` 只维护会话画面、当前模型/档位、权限状态、资源、MCP 状态、建议和后台任务通知。这样聊天和 `rill model --session`、保存任务共享模型校验、上下文预算、历史投影、MCP 限制和取消处理。
 
-聊天启动时把当前模式的 `permissionMode`，或旧授权的 `write` / `commands`、`--trust-project`、`--mcp-config` 和 `/skill` 选择的 Skill 只放在当前进程的能力里；`launchSettings()` 会收集本进程的环境密钥、`RILL_MAX_CALLS`、`RILL_MODEL`、`RILL_SYSTEM_PROMPT`、`RILL_SKILLS_DIRS` 和 `RILL_HISTORY`，随请求发送给运行时。权限模式只属于当前进程：恢复会话不会恢复之前的权限、信任、选中 Skill、MCP 授权或推理档位，也不会恢复之前的 Full Access；`/new` 和 `/resume` 保留本进程当前选择的模式。后台 worker 派发时复制当时模式，不能提高权限。
+聊天启动时读取 `~/.rill/trust/` 中按项目真实路径保存的信任记录（`--trust-project` 也会设置本次启动的信任），再读取当前模式或旧授权、`--mcp-config` 和 `/skill` 选择的 Skill；权限模式只放在当前进程的能力里，项目信任可以由 `/trust` 保存；`launchSettings()` 会收集本进程的环境密钥、`RILL_MAX_CALLS`、`RILL_MODEL`、`RILL_SYSTEM_PROMPT`、`RILL_SKILLS_DIRS` 和 `RILL_HISTORY`，随请求发送给运行时。权限模式只属于当前进程：恢复会话不会恢复之前的权限、信任、选中 Skill、MCP 授权或推理档位，也不会恢复之前的 Full Access；`/new` 和 `/resume` 保留本进程当前选择的模式。后台 worker 派发时复制当时模式，不能提高权限。
 
 ## 2. 终端视图与状态
 
@@ -31,13 +31,14 @@ title: 交互式终端 rill chat
 [`status.ts`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/status.ts#L64-L83) 负责两种状态呈现：
 
 - **页脚** `statusLines()` 显示工作区路径（家目录缩写为 `~`）、放得下时的 git 分支或 detached commit、权限摘要、模型显示名与 `Effort`、输入预算剩余百分比，以及后台任务运行数（`1 task running`、`N tasks running`，窄屏为 `N running`）。模式启动时摘要来自 `permissionModeLabel()`，显示 `Ask for approval`、`Approve for me`、`Full Access` 或 `Read Only`，窄屏缩为 `Ask` 或 `Approve`，配置了 MCP 时追加 `MCP`；旧授权和只读启动仍由 `permissionSummary()` 显示 `Read-only`、`Write enabled`、`Bash allowed`、`Workspace Bash` 或内部 `Host Bash`。宽度变化时按 40/60/80/120 列等宽度省略分支、压缩路径、缩短模型/权限/任务标签并重排为一行或两行。git 信息只通过固定只读 `git` 子进程查询，不获得工具授权。
-- **`/status`** `statusReport()` 显示工作区/分支/权限、`Session: ID`（新会话显示 `new`）、完整模型 ID 与支持的推理档位、窗口和输入预算百分比、工具列表、上一回合 token 与耗时（单请求无工具正常回合附带 tok/s）、建议状态、项目指令来源、Skill 数量与选中 Skill、MCP 服务器状态与工具数。
+- **`/session`** `statusReport()` 显示工作区/分支/权限、`Session: ID`（新会话显示 `new`）、会话名称（存在时）、完整模型 ID 与支持的推理档位、窗口和输入预算百分比、工具列表、上一回合 token 与耗时（单请求无工具正常回合附带 tok/s）、建议状态、项目指令来源、Skill 数量与选中 Skill、MCP 服务器状态与工具数。
 
-页脚和 `/status` 的上下文数字由 `chat.ts` 的 `updateStatus()` 在客户端用当前系统提示词、资源、选中 Skill、工具声明和恢复历史计算 `contextSnapshot()` 得到，与运行时实际使用的预算公式相同。默认保存对话的本地工具声明包括 `delegate` 和委派说明；当 `SessionView.hasTasks` 为真（该会话曾创建任务）时，同时加入 `task_status` 及其声明，反映运行时随后会提供的状态查询工具。`updateStatus()` 每次在模型切换、资源刷新、会话切换、任务计数变化、回合事件和设置变化时调用；状态对象 `ChatStatus` 传入 `view.setStatus()`，不涉及网络请求。
+页脚和 `/session` 的上下文数字由 `chat.ts` 的 `updateStatus()` 在客户端用当前系统提示词、资源、选中 Skill、工具声明和恢复历史计算 `contextSnapshot()` 得到，与运行时实际使用的预算公式相同。默认保存对话的本地工具声明包括 `delegate` 和委派说明；当 `SessionView.hasTasks` 为真（该会话曾创建任务）时，同时加入 `task_status` 及其声明，反映运行时随后会提供的状态查询工具。`updateStatus()` 每次在模型切换、资源刷新、会话切换、任务计数变化、回合事件和设置变化时调用；状态对象 `ChatStatus` 传入 `view.setStatus()`，不涉及网络请求。
 
 交互行为：
 
 - `Enter` 发送；`Shift+Enter` 或 `Ctrl+J` 换行；空编辑器按 `Up` 回放该会话的提示词；`Tab` 在编辑器为空时接受可见建议，否则补全斜杠命令或交给选择框。输入 `/` 弹出命令补全。
+- 在词首输入 `@` 时，`chat-view.ts` 通过 `files.ts` 的 `fileSearch()` 列出工作区文件候选。`workspaceFiles()` 从固定的工作区目录句柄出发，只通过 `/proc/self/fd` 逐层打开目录，不跟随链接；最多扫描 50,000 个条目、48 层目录，跳过隐藏项、`node_modules`/`vendor`/`target`/`dist`、常见凭据和数据库文件名，以及包含控制字符或引号/反斜杠的名字。候选按 `fuzzyFilter()` 排序，显示最多 80 条；结果按 `@` 前缀插入，含空格的相对路径用 `@"..."` 包裹。查询拒绝以 `~`、`/`、`file:` 开头或包含 `..` 的路径。首次扫描结果缓存到 `ChatView`，`/reload` 时清空。这里只插入文本，不读取文件，也不授予权限。
 - 回合进行中 `Esc` 或 `Ctrl+C` 调用 `interrupt()` 中止当前 `AbortController`，聊天显示 `Cancelling turn…` 并等待运行时提交结束再解锁编辑器；空闲时按 `Ctrl+C` 只显示提示，用 `/exit` 退出。
 - `Page Up`/`Page Down` 滚动备用屏幕；可见思考默认展开（`thinkingExpanded = true`），工具区块默认折叠（`toolExpanded = false`）。`Ctrl+O` 在并非全部已展开时把两者都设为展开，全部已展开时把两者都折叠，并决定新区块的初始状态。点击区块也可单独展开/折叠；长工具结果默认显示四行并显示剩余行数。
 - 流式文本、可见思考（`thinking`/`thinking_end`）、工具参数/输出/diff、用量和压缩事件由 `runTurn()` 的事件回调处理；`view.progress()` 更新当前块，`reply_end` 后由 Pi 的 Markdown 组件渲染完整回复。
@@ -63,7 +64,7 @@ runTurn({
 
 | 事件 | 聊天行为 |
 |---|---|
-| `mcp` | 更新 `/mcp` 和 `/status` 的服务器状态、已发现工具及声明；运行中的预算会使用当前声明。 |
+| `mcp` | 更新 `/mcp` 和 `/session` 的服务器状态、已发现工具及声明；运行中的预算会使用当前声明。 |
 | `start` | `started = true`；若运行时返回的会话 `revision` 与客户端不同（另一个客户端推进了会话），先 `showSession(event.session, true)` 刷新历史但保留当前待选 Skill；清除旧 turn 状态，把用户提示词加入画面，更新状态。返回的会话视图还可能更新 `hasTasks`，从而显示/隐藏 `task_status` 声明。 |
 | `usage` | 更新当前回合 token 并刷新页脚/状态。 |
 | `rejected` | 回合尚未 `start` 时把提示词放回编辑器；`view.settle()`；显示错误；释放提交状态。 |
@@ -97,19 +98,28 @@ runTurn({
 | `/new` | `showSession()` 清空当前画面和待选 Skill、重置任务游标和运行计数；`override` 设成当前选中模型；`fresh = true`。下一回合由运行时创建新的 `ownerless` 会话；当前进程的权限模式保持不变。 |
 | `/copy` | `perform("Copying reply…", () => view.copyLastReply(session))`：从当前会话 `session.messages` 找最后一条 `role === "assistant"`、`stopReason === "stop"` 且正文非空的回复，经过 `ChatView.safe()` 的显示脱敏后用 Pi 的 `copyToClipboard()` 以 Markdown 复制。没有可复制回复时提示 `No reply to copy in this conversation.`；复制失败时显示 `Could not copy the reply.`。它不包含思考、工具输出或未完成回复，也不会修改会话或发模型请求。 |
 | `/permissions [ask\|approve\|full\|read-only]` | 无参数时打开模式选择框（当前模式与四项说明，Esc 保持不变）；给出参数时校验并直接切换。模式只影响当前进程，立即更新页脚并发送到运行时通道。 |
-| `/resume` | 通过运行时 `list` 获取当前工作区会话，按 ID 过滤并用选择框打开；`call("read", ...)` 取得视图后 `showSession()`，清除模型覆盖。 |
+| `/name NAME`、`/rename NAME` | 调用运行时 `rename` 操作保存 `rill.title` 文档；名称经显示脱敏检查，拒绝空、超过 120 字符或含控制字符的名称。没有当前会话时先打开默认会话，因此命名空聊天也会保存。 |
+| `/tree` | 调用 `list` 读取当前工作区会话，按父条目的 `conversationId` 组成缩进树并显示 `#条目号 →` 分支点；选择会话后查看消息预览并可打开。 |
+| `/fork`、`/clone` | `/fork` 从 `transcript` 的已完成 assistant 回复中选择分支点；`/clone` 直接选择最近一条可分支回复。两者调用运行时 `branch` 创建新的整个工作区会话，复制到该回复为止的条目，并保持原 `Location`（不含 worker/权限）。当前回合忙碌时拒绝。 |
+| `/compact [instructions]` | 调用运行时 `compact`，以 `manualCompact` 运行一次仅摘要的回合；可带补充指令，`Esc` 取消。成功后显示压缩前后估算 token 与摘要用量，并刷新会话视图。 |
+| `/export [file.md]` | 调用 `transcript` 读取原始消息（跳过压缩条目，包含压缩前的消息）并写入 `~/.rill/exports/`；默认文件名为 `session-<id>-<时间>.md`。文件以 `O_CREAT|O_EXCL|O_NOFOLLOW` 和 `0600` 创建，拒绝覆盖、子目录、链接和非法文件名；导出经过 `displayFilter()` 脱敏，省略系统消息、思考块、工具调用参数，正文保留原始用户/助手文本与工具结果文本。 |
+| `/settings` | 打开集中选择框列出模型、推理档位、建议开关、权限模式、项目信任（标记为保存）以及当前进程的思考/工具展开开关；选择会复用对应命令，不直接授予权限。 |
+| `/trust [on\|off]` | 无参数时显示当前项目是否信任；`on`/`off` 通过 `chat-files.ts` 的 `projectTrust()` 在 `~/.rill/trust/<sha256(真实路径)>` 写入或删除 `0600` 信任记录，并清除本次进程的 `--trust-project` 覆盖。要求路径 `realpath` 等于传入路径，信任目录和记录都必须是私有目录/单硬链接普通文件。 |
+| `/reload` | 清除待选 Skill、重建 `ChatView` 的文件候选缓存，并调用 `refreshResources()` 重新读取项目指令和 Skills；MCP 配置或环境变量变化仍需重启聊天。 |
+| `/changelog` | 读取仓库根目录的 `CHANGELOG.md` 并显示；文件不可用时提示本地 changelog 不可用，不发起请求。 |
+| `/resume [filter]` | 通过运行时 `list` 获取当前工作区会话，可按 ID 或名称过滤并用选择框打开；`call("read", ...)` 取得视图后 `showSession()`，清除模型覆盖。会话名经过显示脱敏。 |
 | `/model [provider/id]` | 用 `piAdapter().list()` 和本地/环境密钥来源列出模型；按 `provider/id` 过滤或直接选择；切换供应商前要求确认，因为下一回合会把会话历史发给新供应商。只改当前进程的 `override`，回合开始时通过 `run()` 写入会话模型。 |
 | `/thinking [level]` | 用 `piAdapter().capabilities()` 校验当前模型支持的档位，写入内存 adapter；不随会话保存。`default` 清除覆盖。切换模型不支持当前档位时自动重置并提示。 |
 | `/login`、`/logout` | 列出支持或已配置的供应商，`/login` 用隐藏输入框保存 `~/.rill/auth.json` 中的本地密钥；`/logout` 删除本地项并提示是否仍有环境变量来源。 |
 | `/tasks [group NAME \| ID \| cancel ID \| resume ID]` | 列出当前会话的后台任务、按工作线过滤、查看详情、永久取消，或用当前聊天授权恢复；`readOnly` worker 恢复时仍只读。见[后台任务、工作线与委派](./background-tasks.md)。 |
 | `/suggestions [on\|off\|status]` | 开关建议请求或显示本进程的请求/token 统计。 |
-| `/status` | 刷新资源和分支，显示六行完整状态。 |
+| `/session` | 刷新资源和分支，显示完整状态和会话名称。 |
 | `/mcp` | 显示当前服务器、连接状态、已发现工具映射；未连接前显示配置中声明的 `allowedTools`，省略参数、环境值和 stderr。 |
 | `/skills` | 重新读取项目指令状态和 Skill 目录；列出每个 Skill 的作用域、路径、描述、未信任项目时的跳过提示和忽略诊断。 |
 | `/skill NAME` | 重新发现 Skills，按名字加载当前正文；设置为本条消息的待选 Skill，替换旧选择。删除或失效后发送会被运行时拒绝并恢复草稿。 |
-| `/help`、`/exit` | 显示帮助；退出并恢复终端。 |
+| `/help`、`/exit`、`/quit` | 显示帮助；退出并恢复终端。 |
 
-资源按回合重新读取：`refreshResources()` 在 `showSession()`、`/skills`、`/status`、提交前和回合 `finish` 时调用，更新 `resources` 和待选 Skill 的显示；运行时 `conversations.run()` 在真正发送前还会再次读取当前文件和 Skill。`/skill` 选中的正文放进**该条消息**的系统提示词，不保存成会话系统消息；回合结束、`/new`、`/resume` 都清除待选 Skill（刷新其他客户端推进的会话时 `showSession(next, true)` 是例外，保留本次选择）。
+资源按回合重新读取：`refreshResources()` 在 `showSession()`、`/skills`、`/session`、提交前和回合 `finish` 时调用，更新 `resources` 和待选 Skill 的显示；运行时 `conversations.run()` 在真正发送前还会再次读取当前文件和 Skill。`/skill` 选中的正文放进**该条消息**的系统提示词，不保存成会话系统消息；回合结束、`/new`、`/resume` 都清除待选 Skill（刷新其他客户端推进的会话时 `showSession(next, true)` 是例外，保留本次选择）。
 
 ## 5. 建议消息与后台任务通知
 
@@ -119,12 +129,13 @@ runTurn({
 
 ## 6. 终端清理与测试
 
-按下 `/exit`、收到终止信号或未捕获异常后，`stop()` 设置 `closing`、使建议失效、中止 `shutdown` 和当前回合 `controller`，用 `exit.resolve(code)` 离开主循环。`finally` 清除任务轮询、停止进度动画、使建议失效、尝试排空最多 250 ms 的输入、停止备用屏幕并重置颜色、恢复终端 raw 模式、等待当前 `pending` 和建议任务结束，最后移除所有进程监听器。只有非正常退出码时才在 stderr 输出 `Interactive terminal stopped unexpectedly.`。
+按下 `/exit` 或 `/quit`、收到终止信号或未捕获异常后，`stop()` 设置 `closing`、使建议失效、中止 `shutdown` 和当前回合 `controller`，用 `exit.resolve(code)` 离开主循环。`finally` 清除任务轮询、停止进度动画、使建议失效、尝试排空最多 250 ms 的输入、停止备用屏幕并重置颜色、恢复终端 raw 模式、等待当前 `pending` 和建议任务结束，最后移除所有进程监听器。只有非正常退出码时才在 stderr 输出 `Interactive terminal stopped unexpectedly.`。
 
 测试覆盖：
 
+- [packages/cli/test/chat-commands.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/a360db5911399266869808a2f39030b27398fb3c/packages/cli/test/chat-commands.test.ts)：验证 `@` 文件搜索跳过隐藏项、链接和常见凭据名、大目录上限和模糊匹配；tmux 中验证 `@` 文件多选、`/name`/`/rename`、`/trust`、`/reload`、`/fork`/`/clone`、`/tree`、`/compact` 的取消与成功、`/export` 的私有权限与拒绝覆盖、`/changelog` 和 `/settings`。
 - [packages/cli/test/chat.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat.test.ts)：参数边界；三回合对话、中文输入、窗口调整、模型切换和恢复；压缩显示；供应商失败、工具失败、取消不重放、并发会话争用；终止信号和未捕获异常恢复终端；可见思考与工具区块流式、折叠、滚动和重放。
-- [packages/cli/test/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat-work.test.ts)：启动布局与中文输入、状态栏、`/status`、git 分支、模型/推理、上下文压缩后状态、恢复状态和新会话；建议消息的出现、Tab、按键让位、超时/失败静默和迟到拒绝；工作区写入与检查、无授权拒绝、失败检查、取消和供应商失败不重放；`/copy` 只复制最新完成回复并跟随 `/new`、`/resume` 和剪贴板失败；`--allow-all` 的 Full Access、工作区 Bash 和恢复后不继承授权。
+- [packages/cli/test/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat-work.test.ts)：启动布局与中文输入、状态栏、`/session`、git 分支、模型/推理、上下文压缩后状态、恢复状态和新会话；建议消息的出现、Tab、按键让位、超时/失败静默和迟到拒绝；工作区写入与检查、无授权拒绝、失败检查、取消和供应商失败不重放；`/copy` 只复制最新完成回复并跟随 `/new`、`/resume` 和剪贴板失败；`--allow-all` 的 Full Access、工作区 Bash 和恢复后不继承授权。
 - [packages/cli/test/permissions.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/permissions.test.ts)（8 个）与 [packages/tools/test/permissions.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/tools/test/permissions.test.ts)（8 个）：全局 `rill` 从当前目录启动与恢复、`--trust-project --allow-all`、四种模式的启动与 `/permissions` 切换、审批对话框的批准/拒绝/取消/重复调用、Approve for me 的显式 Bash 规则、Full Access 工作区沙箱与 MCP、Read Only 拒绝副作用、等待审批或信号退出、后台 worker 继承模式，以及旧标志优先级和互斥参数；单元测试直接覆盖 `createPermissionGate()`、`classifyBash()` 和 Bubblewrap 沙箱。
 - [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat-resources.test.ts)：身份与指令顺序、`/skills`/`/skill`、编辑刷新、会话切换、自动选择 Skill、未信任提示、取消后的 Skill 清理、压缩与过长 Skill 的预算显示。
 - [packages/cli/test/providers.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/providers.test.ts)、[mcp.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/mcp.test.ts) 和 [worker.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/worker.test.ts)：密钥登录/替换/删除、推理档位、窄屏重排、MCP 状态与取消、后台任务计数、`/tasks group` 工作线过滤、通知确认与重连、详情、恢复和取消。
@@ -136,9 +147,9 @@ demo=$(mktemp -d)
 /path/to/rill-agent/rill chat --workspace "$demo" --permissions ask --no-suggestions
 ```
 
-在终端输入消息后可以观察审批框、`/permissions` 切换模式、页脚变化和 `/status`；`--permissions ask` 会让第一次写文件或运行 Bash 请求确认，默认不加标志则从只读开始。
+在终端输入消息后可以观察审批框、`/permissions` 切换模式、页脚变化、`/session`、`@` 文件候选以及 `/trust`、`/name`、`/fork`、`/export` 等会话命令；`--permissions ask` 会让第一次写文件或运行 Bash 请求确认，默认不加标志则从只读开始。
 
-在真实终端输入消息观察流式回复、`/status` 和页脚；仓库的 tmux 测试用脚本化 provider 验证同样的界面行为，不消耗 API 配额。
+在真实终端输入消息观察流式回复、`/session` 和页脚；仓库的 tmux 测试用脚本化 provider 验证同样的界面行为，不消耗 API 配额。
 
 思考题：
 

@@ -2,11 +2,11 @@
 title: 建议下一条消息如何生成
 ---
 
-源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
+源码基线：[`a360db5`](https://github.com/carterwayneskhizeine/rill-agent/tree/a360db5911399266869808a2f39030b27398fb3c)。
 
 在交互式终端里，模型回答结束后，Rill 可以用同一个模型再做一次**受限的小请求**，猜一条用户可能接下来要发的消息，显示在空编辑器里等待按 `Tab` 接受。它不是新的 Agent Loop，也不是会话历史的一部分：它只读最近几轮的用户和助手文本，不携带工具或系统提示，结果不自动发送，也不会被写进保存对话。
 
-实现分布在两个模块：[packages/agent/src/suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/suggestion.ts) 负责构造请求、限制长度、清洗答案；[packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat.ts) 和 [chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat-view.ts) 负责触发时机、作用域失效和显示。页脚显示工作区、分支、权限、模型、上下文和运行任务数；`/status` 中的 `Suggestions: on|off` 和 `/suggestions status` 给出建议开关与独立用量。
+实现分布在两个模块：[packages/agent/src/suggestion.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/suggestion.ts) 负责构造请求、限制长度、清洗答案；[packages/cli/src/chat.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat.ts) 和 [chat-view.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/src/chat-view.ts) 负责触发时机、作用域失效和显示。页脚显示工作区、分支、权限、模型、上下文和运行任务数；`/session` 中的 `Suggestions: on|off` 和 `/suggestions status` 给出建议开关与独立用量。
 
 ## 1. 什么时候发起
 
@@ -112,7 +112,7 @@ sequenceDiagram
 Suggestions: on · requests 2 · tokens 50 (in 40, out 10) · last 120ms · tracked separately, never saved unless you send them.
 ```
 
-这些统计只在当前聊天进程内有效，重启聊天后从零开始；侧边栏和 `/status` 只显示开关状态。`/suggestions off` 和 `--no-suggestions` 都会停止后续请求并取消当前请求；`/suggestions on` 只打开后续请求，不会为上一回合补发。`/suggestions` 不接受其他参数，多于一个参数或未知动作会显示用法提示。
+这些统计只在当前聊天进程内有效，重启聊天后从零开始；侧边栏和 `/session` 只显示开关状态。`/suggestions off` 和 `--no-suggestions` 都会停止后续请求并取消当前请求；`/suggestions on` 只打开后续请求，不会为上一回合补发。`/suggestions` 不接受其他参数，多于一个参数或未知动作会显示用法提示。
 
 推理模型可能把 1,024 token 输出额度用于内部思考，导致没有可见文本或超过 6 秒超时。此时请求仍计数、耗时仍更新，但没有建议出现。`piAdapter(thinking)` 的所选推理档位会进入建议流请求，因此模型支持且开启推理时，思考也会影响建议的输出额度；这个限制与“失败保持静默”的设计一致。
 

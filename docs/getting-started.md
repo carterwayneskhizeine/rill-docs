@@ -76,7 +76,7 @@ read -r -p 'Session ID: ' id
 RILL_CONTEXT_WINDOW=8192 ./rill model --session "$id" 'What did we verify?'
 ```
 
-如果恢复历史加上当前请求超出输入预算，Rill 会让 Durable 在请求前做一次原生摘要，把更早的完整回合压缩成 `CompactionEntry`，同时保护当前回合不被切掉；摘要请求没有工具，当前项目指令和选中 Skill 正文不进入摘要。摘要调用和输出 token 计入本回合 `modelCalls` 和 `usage`，摘要用量也会保存到会话文档中，重开会话后 `/status` 仍能显示上一回合的总用量。当前提示词本身超限、摘要输入放不下、摘要失败、压缩后仍放不下或调用预算不足时，回合停止并报告错误；原始条目仍保留在数据库中。预算公式、失败路径和压缩报告字段见[上下文预算与压缩导读](./walkthrough/context-compaction.md)。
+如果恢复历史加上当前请求超出输入预算，Rill 会让 Durable 在请求前做一次原生摘要，把更早的完整回合压缩成 `CompactionEntry`，同时保护当前回合不被切掉；摘要请求没有工具，当前项目指令和选中 Skill 正文不进入摘要。摘要调用和输出 token 计入本回合 `modelCalls` 和 `usage`，摘要用量也会保存到会话文档中，重开会话后 `/session` 仍能显示上一回合的总用量。当前提示词本身超限、摘要输入放不下、摘要失败、压缩后仍放不下或调用预算不足时，回合停止并报告错误；原始条目仍保留在数据库中。预算公式、失败路径和压缩报告字段见[上下文预算与压缩导读](./walkthrough/context-compaction.md)。
 
 ## 第一次工具调用
 
@@ -131,7 +131,7 @@ cd "$demo" && rill --permissions ask --no-suggestions
 
 聊天使用当前模型供应商的密钥。启动时没有可用密钥会提示使用 `/login` 或 `/model`。`/login` 在隐藏输入框中保存或替换某个供应商的本地密钥，写入 `~/.rill/auth.json`（文件权限 `600`，目录 `~/.rill` 权限 `700`），本地密钥优先于同名环境变量；`/logout` 删除本地密钥并提示是否仍有环境变量可用。Rill 只接受 1–8,192 个不含空格和控制字符的可打印 ASCII 字符；格式正确不代表供应商一定接受该密钥。切换模型前，如果供应商不同会要求确认，因为下一回合会把会话历史发给新供应商。隐藏输入和终端显示会尽量遮盖已知密钥及常见凭据字段，但这不改变工具结果仍会发送给模型并存入本地数据库的事实。
 
-聊天中的 `/thinking [level]` 查看或设置当前模型的推理档位；不支持推理的模型会提示。设置在本次进程内跨回合保留，切换到不支持的模型时会自动重置并提示；不随保存对话保存。`/status` 显示完整状态：会话 ID、模型与供应商 ID、当前权限模式或旧授权、支持的推理档位、工具列表、上下文窗口与输入预算百分比、上一回合 token 与耗时、建议开关、项目指令来源、Skill 数量和选中状态、MCP 连接状态以及后台任务信息另通过 `/tasks` 查看。
+聊天中的 `/thinking [level]` 查看或设置当前模型的推理档位；不支持推理的模型会提示。设置在本次进程内跨回合保留，切换到不支持的模型时会自动重置并提示；不随保存对话保存。`/session` 显示完整状态：会话 ID、模型与供应商 ID、当前权限模式或旧授权、支持的推理档位、工具列表、上下文窗口与输入预算百分比、上一回合 token 与耗时、建议开关、项目指令来源、Skill 数量和选中状态、MCP 连接状态以及后台任务信息另通过 `/tasks` 查看。
 
 聊天打开该工作区的默认保存对话，并以工作区解析后的真实路径作为所在目录。即使从别的目录启动，也能打开该工作区的会话；`--session ID` 可以在启动时恢复某个会话。恢复会话不会恢复之前的写入或 Bash 授权，需要时在本次启动时重新传入：
 
@@ -140,11 +140,15 @@ cd "$demo" && rill --permissions ask --no-suggestions
 ./rill chat --session "$id" --workspace "$demo"
 ```
 
-`--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入，并在只读、无网络的 Bubblewrap 沙箱中运行。`--allow-all` 是 Full Access 的旧写法，同时启用 `write`、`edit` 和工作区沙箱 Bash；它不能读取宿主机家目录或 `~/.rill`，也不能改写工作区外的文件，状态栏显示 `Full Access`。`--permissions` 不能与这三个旧授权标志组合，组合时启动失败并返回 2。恢复后如果不传权限参数，状态栏显示 `Read-only`，模型请求历史里的写入工具时会看到拒绝结果，文件不会被修改。`/status` 中的 `Tools:` 会列出本轮实际工具。
+`--allow-write` 增加 `write` 和 `edit`；每条 `--allow-bash COMMAND` 只授权一条精确命令，可重复传入，并在只读、无网络的 Bubblewrap 沙箱中运行。`--allow-all` 是 Full Access 的旧写法，同时启用 `write`、`edit` 和工作区沙箱 Bash；它不能读取宿主机家目录或 `~/.rill`，也不能改写工作区外的文件，状态栏显示 `Full Access`。`--permissions` 不能与这三个旧授权标志组合，组合时启动失败并返回 2。恢复后如果不传权限参数，状态栏显示 `Read-only`，模型请求历史里的写入工具时会看到拒绝结果，文件不会被修改。`/session` 中的 `Tools:` 会列出本轮实际工具。
 
 默认情况下，一个回合可以持续执行直到模型正常结束，没有固定的模型请求或工具调用次数上限。需要限制时，在进程环境中设置 `RILL_MAX_CALLS` 为正整数；它同时约束本回合累计的模型请求数和请求的工具数，压缩摘要也占用一次模型请求。值不合法时回合在联系模型前失败。这个上限不改变实验性 `history` 工具自身每次实例最多四次的限制。
 
-在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/copy` 把本会话最新完成的回复以 Markdown 复制到剪贴板、`/permissions` 切换本进程的权限模式、`/tasks` 管理后台任务、`/resume` 打开当前工作区的会话列表、`/model` 从已配置的供应商模型中选择模型、`/thinking` 选择或设置当前模型的推理档位、`/login` 保存或替换本地 API 密钥、`/logout` 删除本地密钥、`/suggestions [on|off|status]` 控制建议消息、`/status` 查看完整状态、`/mcp` 查看 MCP 服务器状态与工具、`/skills` 列出项目指令和可用 Skills、`/skill NAME` 为下一条消息选择一个 Skill、`/help` 查看命令与按键、`/exit` 退出。
+在聊天中输入 `/` 会显示斜杠命令：`/new` 新建会话、`/copy` 把本会话最新完成的回复以 Markdown 复制到剪贴板、`/permissions` 切换本进程的权限模式、`/tasks` 管理后台任务、`/name NAME` 或 `/rename NAME` 保存或修改会话名称、`/tree` 浏览当前工作区的会话和分支点、`/fork` 选择一条已完成回复创建分支、`/clone` 从最近一条可分支回复创建分支、`/compact [instructions]` 手动摘要较早历史、`/export [file.md]` 把完整原始对话导出到私有目录、`/settings` 集中修改模型/推理/建议/权限/项目信任和显示选项、`/trust [on|off]` 查看、保存或撤销当前项目的信任、`/reload` 刷新指令、Skills 和 `@` 文件候选、`/changelog` 离线阅读本地变更记录、`/resume` 打开当前工作区的会话列表（可按 ID 或名称过滤）、`/model` 从已配置的供应商模型中选择模型、`/thinking` 选择或设置当前模型的推理档位、`/login` 保存或替换本地 API 密钥、`/logout` 删除本地密钥、`/suggestions [on|off|status]` 控制建议消息、`/session` 查看完整状态、`/mcp` 查看 MCP 服务器状态与工具、`/skills` 列出项目指令和可用 Skills、`/skill NAME` 为下一条消息选择一个 Skill、`/help` 查看命令与按键、`/exit` 或 `/quit` 退出。
+
+在消息中的词首输入 `@` 会列出当前工作区的文件候选，可继续输入模糊查询后用方向键和 Tab 或 Enter 插入相对路径；含空格的路径会加引号，例如 `Compare @src/main.ts and @"notes/中文 文件.md"`。它只插入文本，模型仍需通过工作区工具读取，读取时重新经过路径和权限检查。首次搜索最多扫描 50,000 个条目、48 层目录，跳过隐藏项、链接、常见构建目录和常见凭据/数据库文件名，结果最多显示 80 条；`/reload` 清除缓存。
+
+`/name`、`/rename` 需要简短单行名称，命名空会话也会保存；`/fork` 选择一条已完成回复，分支保存到该回复为止的对话（包括之前的工具结果），不执行工具、不启动 worker，当前进程权限保持不变；`/tree` 显示父子会话与消息预览；`/compact` 使用当前选中供应商摘要较早历史并报告前后估算 token 与摘要用量，按 `Esc` 可取消；`/export` 在 `~/.rill/exports/` 创建权限 600 的新 `.md` 文件，拒绝覆盖、子目录和链接，包含时间戳、原始消息和文本工具结果（包括压缩前消息），但省略内部提示、思考块、工具参数和旧 Skill 正文，并应用终端凭据遮罩；`/trust on|off` 把当前项目的信任保存到 `~/.rill/trust/`（按真实路径哈希命名，文件权限 600），`/reload` 重新读取项目指令、Skills 和文件候选，但 MCP 或环境变化仍需重启聊天。`/settings` 复用这些单独命令，显示选项、推理、建议和权限只影响当前进程；只有项目信任会保存。
 
 正常结束的回合之后，Rill 可以用同一个模型生成一条简短的“建议下一条消息”，显示在空编辑器中。按 `Tab` 只会把它填入编辑器，不会自动发送；修改或清空后建议隐藏。建议请求只读最近三轮的用户和助手文本，不带工具和系统提示，最多 1,800 token 输入、1,024 token 输出和 6 秒超时；它不写入会话，用量单独统计。用 `--no-suggestions` 或 `/suggestions off` 关闭。实现见[交互式终端 `rill chat`](./walkthrough/interactive-chat.md) 与[建议下一条消息如何生成](./walkthrough/suggestions.md)。
 
@@ -189,7 +193,7 @@ printf 'Quantity can be negative.\n' > "$demo/notes.txt"
 
 ## 项目指令与 Skills
 
-项目指令和项目目录里的 Skills 默认不加载。传入 `--trust-project` 后，Rill 每个回合重新读取工作区根目录的 `AGENTS.md`（缺失时才读 `CLAUDE.md`，最多 32 KiB）和 `<workspace>/.agents/skills/` 下的 `SKILL.md`；`RILL_SKILLS_DIRS` 可以追加绝对目录，`~/.rill/skills` 和 `~/.agents/skills` 也会被扫描。Rill 不访问 `~/.pi`。
+项目指令和项目目录里的 Skills 默认不加载。传入 `--trust-project`，或在 `rill chat` 中执行 `/trust on` 保存当前项目的信任后，Rill 每个回合重新读取工作区根目录的 `AGENTS.md`（缺失时才读 `CLAUDE.md`，最多 32 KiB）和 `<workspace>/.agents/skills/` 下的 `SKILL.md`；`RILL_SKILLS_DIRS` 可以追加绝对目录，`~/.rill/skills` 和 `~/.agents/skills` 也会被扫描。`rill chat` 启动时会读取 `~/.rill/trust/` 中按项目真实路径保存的信任记录；`/trust off` 撤销它。信任仍不随保存对话恢复，`/reload` 会重新读取当前指令和 Skills。Rill 不访问 `~/.pi`。
 
 ```bash
 demo=$(mktemp -d)
@@ -315,15 +319,15 @@ npm install -g --prefix "$HOME/.local/share/rill-midi" @earendil-works/pi-roam
 其他插件由 Pi Roam 原生插件管理器安装和开关，Rill 只转发原生命令并持有操作锁。Git、npm、本地目录和多插件源都可以使用，CLI 与原生 Web Plugins 页面共享同一套源记录和开关状态：
 
 ```bash
-./rill midi plugin install git:github.com/badlogic/pi-roam-coordinator --yes
+./rill midi plugin install git:github.com/cad0p/pi-tree-navigator --yes
 ./rill midi plugin list --json
 ./rill midi plugin sources --json
-./rill midi plugin on badlogic.coordinator
-./rill midi plugin off badlogic.coordinator
+./rill midi plugin on <plugin-name>
+./rill midi plugin off <plugin-name>
 ./rill midi plugin update
 ```
 
-Coordinator 安装并启用后，侧栏出现 `Coordinator` 和 `Activity` 链接，主对话 composer 出现 Coordinator 按钮。主对话和 Coordinator 会话彼此独立，worker 报告只进入 Coordinator 会话；Activity 用公开接口显示等待回答、运行中、停止、失败、不确定、报告待处理和未验证完成等状态，支持 `Guide`、`Stop` 和报告中的 Roam 交付物链接。创建第一个 Coordinator 前应在 Global Session defaults 设置模型，因为 Coordinator 复制父工作区默认值；报告完成不会标为 verified，需要检查线程和文件。Coordinator 仍是普通 Roam 插件，使用 Roam 自己的会话、工具和权限，不继承终端的四档权限模式；实现和边界见[Coordinator 插件、协作与 Activity 日志](./journal/coordinator-plugin.md) 与 [Pi Roam Coordinator 源码研究](./references/pi-roam-coordinator.md)。
+升级兼容检查会读取已安装源包的 `package.json` 中 `chord.plugins` 清单（包括把插件放在 `dist/` 下的 npm 包），也会回退扫描包内 `plugin.json`。第三方插件以服务账号权限运行在用户容器内并继承进程环境，Rill 不提供插件沙箱；原生 Roam 页面和命令负责插件自己的会话、工具与权限。详见[交互式 Midi Rill](./walkthrough/midi-rill.md#4-roam-插件rill-身份插件与原生管理)。
 
 升级和恢复由启动器独立管理，不需要同时更新 Rill CLI 本身：
 
@@ -334,7 +338,7 @@ Coordinator 安装并启用后，侧栏出现 `Coordinator` 和 `Activity` 链�
 ./rill midi rollback --backup ID
 ```
 
-`upgrade --check` 会查询 npm 最新发布、在 `~/.rill/midi-upgrade/staging` 暂存候选并逐项检查 Node 版本、公开导出、内置插件、版本无关适配规则、每个已安装插件源的 `plugin check` 以及一次性 profile 的启动、插件加载和 HTTP 演练；当前版本与最新版本相同时执行独立重装验证，并明确说明没有跨版本迁移。`upgrade` 在 `~/.rill/midi-upgrade/backups/<id>` 备份停止后的 profile、Skills、vault key、原生插件源/副本/开关、适配规则和两套程序目录，以 SQLite `VACUUM INTO` 快照并通过 `integrity_check`；systemd 用户 unit 管理的服务通过 `systemctl --user` 停止、启动和重启，切换后在原端口检查；切换前失败保持原版本，切换后失败会归档失败状态并恢复备份。`rollback` 会先把升级后的数据保存在 `~/.rill/midi-upgrade/archives/preserved-*`，再恢复程序、匹配的 vault key、内部插件链接并报告缺失的外部本地插件目录；未完成的事务会阻止普通 `rill midi` 命令，并提示先用 rollback 清理。2026-12-31 的生产部署已通过升级路径运行真实 npm 1.12.0 的版本无关适配，并恢复 Coordinator 原生源链接；没有真实更新的官方版本可用于跨版本迁移。详细命令、事务状态和限制见[交互式 Midi Rill](./walkthrough/midi-rill.md) 与 [Pi Roam 升级维护](./references/pi-roam.md)。
+`upgrade --check` 会查询 npm 最新发布、在 `~/.rill/midi-upgrade/staging` 暂存候选并逐项检查 Node 版本、公开导出、内置插件、版本无关适配规则、每个已安装插件源的 `plugin check` 以及一次性 profile 的启动、插件加载和 HTTP 演练；当前版本与最新版本相同时执行独立重装验证，并明确说明没有跨版本迁移。`upgrade` 在 `~/.rill/midi-upgrade/backups/<id>` 备份停止后的 profile、Skills、vault key、原生插件源/副本/开关、适配规则和两套程序目录，以 SQLite `VACUUM INTO` 快照并通过 `integrity_check`；systemd 用户 unit 管理的服务通过 `systemctl --user` 停止、启动和重启，切换后在原端口检查；切换前失败保持原版本，切换后失败会归档失败状态并恢复备份。`rollback` 会先把升级后的数据保存在 `~/.rill/midi-upgrade/archives/preserved-*`，再恢复程序、匹配的 vault key、内部插件链接并报告缺失的外部本地插件目录；未完成的事务会阻止普通 `rill midi` 命令，并提示先用 rollback 清理。2026-12-31 的生产部署已通过升级路径运行真实 npm 1.12.0 的版本无关适配，；没有真实更新的官方版本可用于跨版本迁移。详细命令、事务状态和限制见[交互式 Midi Rill](./walkthrough/midi-rill.md) 与 [Pi Roam 升级维护](./references/pi-roam.md)。
 
 ## 不需要真实模型即可验证
 
@@ -343,4 +347,4 @@ npm run typecheck
 npm test
 ```
 
-测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`，覆盖 Pi 库层 Agent Loop、原生对话适配器、共享运行时和会话默认、Durable 任务日记、项目指令与 Skills、本地 MCP、全局 `rill` 与四种权限模式及审批通道、真实启动器和 tmux 聊天、保存任务准入/取消/崩溃恢复、后台 worker 委派/工作线/并发队列/只读恢复/结果匹配/重启/MCP 未知、工作区文件工具与 Bubblewrap，以及 Midi Rill 启动器/环境继承/版本无关适配/原生插件布局/Activity/Coordinator 入口和独立升级回滚。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试跳过，没有 `strace` 时跟踪测试跳过。`packages/cli/test/chat.live.ts`、`context.live.ts`、`identity.live.ts`、`mcp.live.ts`、`resources.live.ts`、`task.live.ts` 和 `thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。本次文档更新在源码基线 `520fdbf` 上实际运行了完整离线套件：174 个测试全部通过，其中 33 个是 Midi 测试（结果见[如何验证当前实现](./engineering/testing.md)）；测试覆盖什么、没有覆盖什么，见该页；真实模型验收与各阶段记录见[Harness 验收](./engineering/harness-acceptance.md)和[开发日志](./journal/coordinator-plugin.md)。
+测试分布在 `packages/agent/test`、`packages/ai/test`、`packages/cli/test` 和 `packages/tools/test`，覆盖 Pi 库层 Agent Loop、原生对话适配器、共享运行时和会话默认、Durable 任务日记、项目指令与 Skills、本地 MCP、全局 `rill` 与四种权限模式及审批通道、真实启动器和 tmux 聊天（含 `@` 文件引用、会话命名/分支/导出/手动压缩/信任与设置）、保存任务准入/取消/崩溃恢复、后台 worker 委派/工作线/并发队列/只读恢复/结果匹配/重启/MCP 未知、工作区文件工具与 Bubblewrap，以及 Midi Rill 启动器/环境继承/版本无关适配/原生插件布局和独立升级回滚。没有 tmux 时交互测试跳过，没有 Bubblewrap 时依赖沙箱的测试跳过，没有 `strace` 时跟踪测试跳过。`packages/cli/test/chat.live.ts`、`context.live.ts`、`identity.live.ts`、`mcp.live.ts`、`resources.live.ts`、`task.live.ts` 和 `thinking.live.ts` 需要真实 `OPENCODE_GO_API_KEY`，不会由 `npm test` 自动运行。本次文档更新在源码基线 `a360db5` 上实际运行了完整离线套件：173 个测试全部通过（0 失败、0 跳过，耗时约 280 秒）；测试覆盖什么、没有覆盖什么，见[如何验证当前实现](./engineering/testing.md)；真实模型验收与各阶段记录见[Harness 验收](./engineering/harness-acceptance.md)和[开发日志](./journal/midi-native-plugins-and-adaptation.md)。

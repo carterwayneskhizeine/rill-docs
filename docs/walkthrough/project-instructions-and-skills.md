@@ -2,7 +2,7 @@
 title: 项目指令与 Skills
 ---
 
-源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
+源码基线：[`a360db5`](https://github.com/carterwayneskhizeine/rill-agent/tree/a360db5911399266869808a2f39030b27398fb3c)。
 
 每回合的系统提示词由共享的 [packages/agent/src/system-prompt.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/system-prompt.ts#L5-L26) 组装：固定 Rill 身份（来自 [packages/midi/identity.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/midi/identity.ts)、与 Midi Rill 共用）、仅被询问时回答的当前模型 ID，再按需加入 `RILL_SYSTEM_PROMPT`、工作区路径与文件权限、项目指令、Skill 目录和手动选中的 Skill 正文。工作区里的规则和可复用流程需要显式信任才能加载。当前共享对话适配器 [packages/agent/src/conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/conversation.ts) 在每个回合重新调用 [resources.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/resources.ts) 读取当前文件，并提供 `skill` 工具按需加载正文和资源。本页从信任边界、文件读取和渐进披露读到历史投影与测试；工作区权限与沙箱见[工作区工具与权限隔离](./workspace-tools.md)，MCP 见[本地 MCP 工具](./mcp-tools.md)。
 
@@ -15,7 +15,7 @@ title: 项目指令与 Skills
 - `RILL_SKILLS_DIRS`、`~/.rill/skills` 和 `~/.agents/skills` 中的 Skills 仍然可用，因为它们本来就是调用者显式配置或属于当前用户的目录；
 - Rill 不读取 `~/.pi`、Pi 的默认 Skill 目录或父目录中的指令文件，也不启动 Pi CLI。
 
-这份信任和 `--allow-write`、`--allow-bash` 一样只属于当前进程或本次 launch，不写入保存对话，恢复会话不会恢复它。每个回合按当前参数重新加载，所以修改工作区里的规则或 Skill 后下一回合立即生效。后台 worker 也按当前 `--trust-project` 和 Skill 目录重新加载，不复制源对话的旧资源文本。
+`--trust-project` 仍只属于当前进程或本次 launch，不写入保存对话；但 `rill chat` 可以把项目信任保存为一个独立于会话的项目偏好：`/trust on` 在 `~/.rill/trust/<sha256(真实路径)>` 写入当前路径（文件权限 600，目录 700），`/trust off` 删除它，`/trust` 只查看状态。`projectTrust()` 要求传入路径已经是 `realpath`，拒绝链接和权限不合格的目录或记录；启动聊天时会读取这份记录并自动作为当前进程的 `trustProject`，`/trust` 也可以清除本次启动的 `--trust-project` 覆盖。保存的信任不随会话保存或恢复，恢复另一个项目时按那个项目自己的路径检查。每个回合按当前参数重新加载，所以修改工作区里的规则或 Skill 后下一回合立即生效；`/reload` 还会清空待选 Skill 并重新读取文件和指令。后台 worker 也按当前 `trustProject` 和 Skill 目录重新加载，不复制源对话的旧资源文本。
 
 ## 2. 入口与调用顺序
 
@@ -29,7 +29,7 @@ title: 项目指令与 Skills
 4. `buildTurnSystemPrompt(model, resources, selectedSkill, workspace, settings.systemPrompt)` 生成主提示词。存在 `delegate` 时追加委派说明；存在已保存的后台报告时再追加最近 5 条报告的截断数据，并声明它们是数据而非指令。
 5. `report.resources` 通过 `resourceSummary()` 返回项目指令状态、Skill 发现统计、选中项和诊断；`report.toolResults` 记录 `skill` 调用。
 
-聊天的 `refreshResources()` 在启动、`/skills`、`/skill`、提交、回合结束和切换会话时重新读取资源并更新页脚、`/status` 和上下文估算。每次发送仍把 `trustProject` 和选中的名字交给运行时，运行时再次读取当前文件，不信任界面里的旧内容。`pendingSkill` 在 `/skill NAME` 时先加载当前正文以便立即提示和计算预算；回合结束、`/new`、`/resume` 都会清空选择；另一个客户端推进会话而刷新画面时保留当前待选 Skill。
+聊天的 `refreshResources()` 在启动、`/skills`、`/skill`、提交、回合结束和切换会话时重新读取资源并更新页脚、`/session` 和上下文估算。每次发送仍把 `trustProject` 和选中的名字交给运行时，运行时再次读取当前文件，不信任界面里的旧内容。`pendingSkill` 在 `/skill NAME` 时先加载当前正文以便立即提示和计算预算；回合结束、`/new`、`/resume` 都会清空选择；另一个客户端推进会话而刷新画面时保留当前待选 Skill。
 
 ## 3. 项目指令：`loadProjectInstructions()`
 
@@ -97,7 +97,7 @@ Rill 复用 `@earendil-works/pi-coding-agent` 导出的 `parseFrontmatter()` 拆
 
 ## 6. 手动选择、会话与历史边界
 
-`rill model --skill NAME` 为本次调用预选一个 Skill；`rill chat` 中 `/skill NAME` 先刷新目录、读取当前正文，并在 `/status` 中显示 `Selected Skill: NAME`。选择只作用于**下一条消息**：
+`rill model --skill NAME` 为本次调用预选一个 Skill；`rill chat` 中 `/skill NAME` 先刷新目录、读取当前正文，并在 `/session` 中显示 `Selected Skill: NAME`。选择只作用于**下一条消息**：
 
 - 提交时 `send()` 把名字交给运行时 `turn` 操作，由 `conversation.run()` 按当前目录和文件重新加载；如果 Skill 刚被删除或改成无效文件，回合在模型请求前被拒绝，草稿留在编辑器里。
 - 选中的正文由 `formatSelectedSkill()` 放进本回合系统提示词的 `<selected_skill>` 块，不写成 `system` 或用户消息。
@@ -122,7 +122,7 @@ Skill content from an earlier turn is omitted. Load the current Skill again if n
 - 未选中的长 Skill 只占目录元数据，普通问题仍可发送；用 `--skill` 或 `/skill` 选中后正文计入本回合预算，放不下时停止；
 - 压缩只摘要早期对话，当前系统提示词、目录和选中正文在每次请求时重新组装。
 
-完整状态由 `/status` 的 `statusReport()` 生成，一行显示 `Project instructions: none`、`AGENTS.md loaded (N B)`、`AGENTS.md not loaded (use --trust-project)`、`AGENTS.md rejected (reason)`，以及 `Skills: N`、可选 `MCP: ...` 和 `Selected Skill: NAME`。页脚只显示路径、可选分支、权限、模型与 `Effort`、上下文比例和后台任务计数，完整信息用 `/status`。`/skills` 列出作用域来源、路径、描述、跳过项目 Skills 的提示和忽略原因；诊断不包含文件内容。MCP 在聊天中通过 `mcp` 事件更新工具声明与状态。
+完整状态由 `/session` 的 `statusReport()` 生成，一行显示 `Project instructions: none`、`AGENTS.md loaded (N B)`、`AGENTS.md not loaded (use --trust-project)`、`AGENTS.md rejected (reason)`，以及 `Skills: N`、可选 `MCP: ...` 和 `Selected Skill: NAME`。页脚只显示路径、可选分支、权限、模型与 `Effort`、上下文比例和后台任务计数，完整信息用 `/session`。`/skills` 列出作用域来源、路径、描述、跳过项目 Skills 的提示和忽略原因；诊断不包含文件内容。MCP 在聊天中通过 `mcp` 事件更新工具声明与状态。
 
 后台 worker 回合使用同一套资源加载和工具规则，但不会得到源对话的手动选中 Skill；它按 worker 自己的当前 `trustProject` 和 Skill 目录发现 Skills，系统提示词包含任务提示词和当前工作区说明。
 
@@ -135,7 +135,7 @@ node --test packages/agent/test/resources.test.ts packages/cli/test/resources-cl
 
 - [packages/agent/test/resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/test/resources.test.ts)（7 个测试）在临时目录直接验证指令信任、回退、截断和链接拒绝，Skill 作用域优先级（含 `~/.rill/skills/` 与 `~/.agents/skills/` 的顺序和碰撞）、额外目录和诊断，正文/资源读取、重复加载、过期文件、目录限制，以及被替换祖先目录的逃逸回归。
 - [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/resources-cli.test.ts)（10 个测试，部分需要 `strace`）通过真实 `./rill model` 和脚本化 fetch 检查请求体：不信任不加载、编辑后重新加载、恢复会话不保留旧规则、Skill 正文按需出现、权限升级被拒绝、压缩不把当前指令或选中正文写进历史、旧 Skill 结果在后续请求中被省略、截断的工具片段不进入下一请求、`~/.pi` 不被访问、`SKILL.md` 读取次数受控。
-- [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat-resources.test.ts)（8 个测试）验证两个客户端发送相同默认身份和顺序拼接的附加说明、工作区、项目指令、Skill 目录与选中正文；无资源请求仍带身份；还覆盖 `/skills`、`/skill`、`/status`、删除后拒绝、自动选择、取消清理、会话恢复重放工具详情和压缩后的提示来源。
+- [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat-resources.test.ts)（8 个测试）验证两个客户端发送相同默认身份和顺序拼接的附加说明、工作区、项目指令、Skill 目录与选中正文；无资源请求仍带身份；还覆盖 `/skills`、`/skill`、`/session`、删除后拒绝、自动选择、取消清理、会话恢复重放工具详情和压缩后的提示来源。
 
 小实验：
 

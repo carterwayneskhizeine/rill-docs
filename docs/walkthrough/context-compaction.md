@@ -2,7 +2,7 @@
 title: 上下文预算与压缩
 ---
 
-源码基线：[`b67370d`](https://github.com/carterwayneskhizeine/rill-agent/tree/b67370d25725dce76c585180d86fcb83f6812efe)。
+源码基线：[`a360db5`](https://github.com/carterwayneskhizeine/rill-agent/tree/a360db5911399266869808a2f39030b27398fb3c)。
 
 模型窗口有限，而当前系统指令、工具声明、项目指令、Skill 目录或选中正文、恢复的历史和本轮工具结果都会进入请求。上下文工程在 Rill 里分成两层：Pi Durable 执行原生压缩任务、选择更早的条目范围并保存压缩条目；Rill 在模型流包装和 `CompactionTask` 钩子里计算预算、决定是否强制压缩、保护当前回合、记录压缩前后的报告，并在仍放不下时停止。模型访问路径见[一次模型请求如何完成](./model-request.md)，保存会话的存储与恢复见[会话保存与恢复](./saved-sessions.md)。
 
@@ -26,7 +26,7 @@ const inputLimit = window - outputLimit - margin;
 
 每回合预检使用的上下文由 `createInitialSystemMessage(current.systemPrompt, declarations)` 和当前用户消息构成；当前系统提示词包含内置 Rill 身份、模型 ID 说明、可选的 `RILL_SYSTEM_PROMPT`、工作区路径与文件权限、受信任的项目指令、Skill 元数据目录或选中的 Skill 正文。MCP 工具声明和本轮显式工具也计入；未选中的 Skill 正文和附件不在预算中。压缩前历史投影还会应用 `historicalMessage()` 的旧 Skill/history 省略和截断工具片段清理。
 
-聊天状态栏也在客户端用同一套函数估算：`chat.ts` 的 `updateStatus()` 用当前模型、资源、待选 Skill、工作区工具、`skill`/`history`、已连接的 MCP 声明、`delegate` 和（会话曾有任务时）`task_status` 构造系统消息和历史，交给 `contextSnapshot()`；页脚显示 `Context N% left`，`/status` 的 `formatContext()` 同时显示窗口和输入预算百分比。它们不发送请求，也不改变持久状态。
+聊天状态栏也在客户端用同一套函数估算：`chat.ts` 的 `updateStatus()` 用当前模型、资源、待选 Skill、工作区工具、`skill`/`history`、已连接的 MCP 声明、`delegate` 和（会话曾有任务时）`task_status` 构造系统消息和历史，交给 `contextSnapshot()`；页脚显示 `Context N% left`，`/session` 的 `formatContext()` 同时显示窗口和输入预算百分比。它们不发送请求，也不改变持久状态。
 
 ## 2. 回合开始前：预检与强制压缩决定
 
@@ -115,7 +115,19 @@ Pi Durable 保存 `CompactionEntry`，原始条目仍保留在数据库。后续
 
 ### 摘要用量的持久化
 
-Durable 的用量账本包含摘要调用，但摘要没有对应的 assistant 条目，因此重新打开会话时只从回复条目累加会漏掉摘要。`run()` 在提交结束后，如果本次有压缩报告，会把 `{ entry, calls, usage }` 写进会话的 `SummaryUsage` 文档（[conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/conversation.ts#L308-L564)），其中 `entry` 是本轮带用户输入的用户条目 ID。`view()` 找到最后一条含用户消息的条目，只有 `SummaryUsage.entry` 与之匹配时才把摘要调用数和 token 加回 `modelCalls` 与 `usage`。这样重启后 `/status` 的上一回合 token 数和压缩后的上下文百分比仍然一致，而 `/new` 的新会话不会继承旧的摘要用量。
+Durable 的用量账本包含摘要调用，但摘要没有对应的 assistant 条目，因此重新打开会话时只从回复条目累加会漏掉摘要。`run()` 在提交结束后，如果本次有压缩报告，会把 `{ entry, calls, usage }` 写进会话的 `SummaryUsage` 文档（[conversation.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/conversation.ts#L308-L564)），其中 `entry` 是本轮带用户输入的用户条目 ID。`view()` 找到最后一条含用户消息的条目，只有 `SummaryUsage.entry` 与之匹配时才把摘要调用数和 token 加回 `modelCalls` 与 `usage`。这样重启后 `/session` 的上一回合 token 数和压缩后的上下文百分比仍然一致，而 `/new` 的新会话不会继承旧的摘要用量。
+
+### 手动压缩：`/compact [instructions]`
+
+聊天中的 `/compact` 调用运行时 `compact` 操作，它在 `TurnOptions` 上设置 `manualCompact: true` 并走 `conversation.run()` 的专用分支，而不是正常生成循环：
+
+1. 读取当前会话的 `agent` 配置和有效上下文，用与普通回合相同的 `contextSnapshot()` 估算当前 token，并把当前供应商密钥、系统提示词空字符串、调用上限、窗口限制、事件回调和 `signal` 放进 `Active`。
+2. 把 `compaction.keepRecentTokens` 设为当前估算的约四分之一（最少 1、最多 12,000），提交模型和压缩配置后创建 `ProviderDoc.sessionId` 对应的 `Active`。
+3. 调用 `conversation.compact(request.prompt || undefined)` 启动 Durable 原生压缩任务；用户给出的文字会作为摘要指令，测试确认 `test cancellation` 也会进入摘要请求。`Esc` 或取消信号通过 `conversation.abort()` 中止任务，错误返回 `Compaction cancelled.`。
+4. 等待任务完成并确认 `outcome.status === "completed"`；没有可压缩的早期条目时返回 `No earlier messages to compact.`。若摘要成功且报告里已有压缩条目，立即重新估算当前上下文写入 `tokensAfter`，返回 `{ ...report, reason: "stop" }`。
+5. `finally` 恢复调用前的模型和压缩配置，因此手动压缩不会把临时的 `keepRecentTokens` 留到下一回合。原始条目仍保留；下一次打开会话时视图按压缩头重建活跃历史。
+
+运行时再把压缩报告的 `tokensBefore`、`tokensAfter`、摘要用量和会话视图返回给聊天，聊天显示 `Compacted context: <before> → <after> estimated tokens. Summary: <usage> tokens.`。聊天中的预览导出通过 `transcript()` 跳过 `CompactionEntry`，所以压缩前的用户和助手消息仍可导出，但摘要文本不进入导出文件。
 
 ## 5. 失败与停止路径
 
@@ -134,6 +146,7 @@ Durable 的用量账本包含摘要调用，但摘要没有对应的 assistant �
 ## 6. 测试与实验
 
 - [packages/cli/test/chat-work.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat-work.test.ts) 的上下文测试在 tmux 中比较压缩前、压缩后、`/new` 和新开进程重开会话后的状态，确认摘要调用计入上一回合、百分比一致且新会话不继承旧用量。
+- [packages/cli/test/chat-commands.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/a360db5911399266869808a2f39030b27398fb3c/packages/cli/test/chat-commands.test.ts) 验证 `/compact test cancellation` 的摘要指令到达摘要请求后按 Esc 返回 `Compaction cancelled`，以及 `/compact preserve colors` 完成压缩并报告前后 token。
 - [packages/cli/test/resources-cli.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/resources-cli.test.ts) 验证 headless 保存会话中的压缩：捕获真实请求体，确认摘要源包含旧用户消息但不含当前项目指令和选中 Skill 正文，压缩后回复包含摘要、当前指令和新提示，旧 Skill 正文和附件没有进入摘要或后续历史，超长项目指令和未选中 Skill 仍计入预算，以及超出预算的预检报告包含资源诊断。
 - [packages/cli/test/chat-resources.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/cli/test/chat-resources.test.ts) 验证聊天压缩保留当前指令和选中 Skill 的提示来源，以及过长选中 Skill 触发结构化预算显示。
 - [packages/agent/test/interface.test.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/test/interface.test.ts) 直接测试 `contextLimits()`、`contextSnapshot()` 和状态格式化。

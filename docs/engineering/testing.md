@@ -2,7 +2,7 @@
 title: 如何验证当前实现
 ---
 
-源码基线：[`a360db5`](https://github.com/carterwayneskhizeine/rill-agent/tree/a360db5911399266869808a2f39030b27398fb3c)。
+源码基线：[`555cfe1`](https://github.com/carterwayneskhizeine/rill-agent/tree/555cfe177f4a45a24aa85cf205a6e18335f54c5c)。
 
 在 Rill 仓库执行：
 
@@ -12,7 +12,7 @@ npm run typecheck
 npm test
 ```
 
-建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 26 组测试文件：
+建议使用临时 `HOME` 和一次性目录运行，避免测试写入个人的 `~/.rill`。`npm test` 按 `package.json` 运行 32 组测试文件：
 
 ```text
 packages/agent/test/agent-loop.test.ts
@@ -27,7 +27,13 @@ packages/cli/test/chat-commands.test.ts
 packages/cli/test/chat-resources.test.ts
 packages/cli/test/chat-work.test.ts
 packages/cli/test/chat.test.ts
+packages/cli/test/main-chat-roam.test.ts
 packages/cli/test/mcp.test.ts
+packages/cli/test/memory-graph.test.ts
+packages/cli/test/memory-memfs.test.ts
+packages/cli/test/memory-roam.test.ts
+packages/cli/test/memory-stability.test.ts
+packages/cli/test/memory.test.ts
 packages/cli/test/midi-identity.test.ts
 packages/cli/test/midi-managed.test.ts
 packages/cli/test/midi-patch.test.ts
@@ -35,6 +41,7 @@ packages/cli/test/midi-upgrade.test.ts
 packages/cli/test/midi.test.ts
 packages/cli/test/permissions.test.ts
 packages/cli/test/providers.test.ts
+packages/cli/test/reflection.test.ts
 packages/cli/test/resources-cli.test.ts
 packages/cli/test/task.test.ts
 packages/cli/test/worker.test.ts
@@ -42,7 +49,9 @@ packages/tools/test/permissions.test.ts
 packages/tools/test/tools.test.ts
 ```
 
-本次文档更新在干净源码基线 `a360db5` 上运行了完整离线 `npm test -- --test-concurrency=2`：173 个测试全部通过（0 失败、0 跳过，耗时约 280 秒）；其中包括 9 个 CLI 权限测试、8 个 tools 权限测试和 27 个 Midi 测试（8 个启动器、1 个身份、5 个适配规则、5 个原生插件布局、8 个升级/恢复集成），以及新增的 3 个聊天命令测试；`worker.test.ts` 的退出测试对 `/exit` 和 `/quit` 各运行一次。离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/docs/evaluation.md#workline-checks)。需要 Linux、tmux 伪终端、`/usr/bin/bwrap`（Bubblewrap）和 `strace` 才能执行全部项目；缺少 tmux 时交互测试标记为跳过，缺少 Bubblewrap 时沙箱测试跳过，缺少 `strace` 时跟踪测试跳过。未执行的项目不会在结果里证明对应环境可用。
+本次文档更新在干净源码基线 `555cfe1` 上运行了完整离线 `npm test -- --test-concurrency=2`：**228 个测试全部通过（0 失败、0 跳过、0 取消，耗时 387.1 秒）**。分组计数为 agent 24、ai 22、cli 160、tools 22；其中 Midi Rill 相关 82 个（`midi` 8、`midi-identity` 2、`midi-patch` 5、`midi-managed` 5、`midi-upgrade` 8、`memory` 5、`memory-memfs` 6、`memory-stability` 14、`memory-graph` 6、`memory-roam` 14、`main-chat-roam` 5、`reflection` 4），CLI 权限测试 9 个，tools 权限测试 8 个。`worker.test.ts` 的退出测试对 `/exit` 和 `/quit` 各运行一次。离线测试使用临时 HOME、合成工作区和脚本化 provider/MCP。共享运行时回归的 22 项原因和修复对照记录在源码仓库的 [`docs/evaluation.md#shared-runtime-regression-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/555cfe177f4a45a24aa85cf205a6e18335f54c5c/docs/evaluation.md#shared-runtime-regression-checks)，工作线的 4 个新增检查记录在 [`workline-checks`](https://github.com/carterwayneskhizeine/rill-agent/blob/555cfe177f4a45a24aa85cf205a6e18335f54c5c/docs/evaluation.md#workline-checks)，个人学习（Reflection、Recall、Memory Graph）的验收记录在 [`personal-learning`](https://github.com/carterwayneskhizeine/rill-agent/blob/555cfe177f4a45a24aa85cf205a6e18335f54c5c/docs/evaluation.md#personal-learning)。
+
+需要 Linux、tmux 伪终端和 `strace` 才能执行全部项目：缺少 tmux 时交互测试标记为跳过，缺少 `strace` 时 `resources-cli.test.ts` 的两个文件访问跟踪测试跳过。Bash 已经不在沙箱里执行（见[权限模式与审批](../walkthrough/permissions.md)），因此没有 Bubblewrap 依赖。未执行的项目不会在结果里证明对应环境可用。
 
 各个 `*.live.ts` 都不在 `npm test` 中，需要真实 `OPENCODE_GO_API_KEY` 时显式运行；当前文档更新没有发起付费模型请求，也没有重新运行实时测试。
 
@@ -113,7 +122,7 @@ packages/tools/test/tools.test.ts
 - 压缩后、`/new` 后和新进程恢复后的上下文状态与上一回合用量；
 - 建议消息出现、`Tab` 只填充不发送、按键/补全/选择框让位、关闭开关、失败/超时/工具式静默、迟到结果拒绝；
 - 启动授权下的真实编辑与检查；无授权启动后对同一保存历史的写入和 Bash 被拒绝；`tools` 只包含 `echo,read,delegate`；
-- 失败检查、拒绝命令、写入后供应商失败不重放；`/copy` 复制最新完成回复并跟随 `/new`、`/resume` 和剪贴板缺失；`--allow-all` 的 Full Access、工作区沙箱 Bash 和恢复后不继承授权。
+- 失败检查、拒绝命令、写入后供应商失败不重放；`/copy` 复制最新完成回复并跟随 `/new`、`/resume` 和剪贴板缺失；`--allow-all` 的 Full Access 跑宿主机 Bash（带网络访问），之后再启动返回 Read Only，恢复后不继承授权。
 
 ### `packages/cli/test/permissions.test.ts`（9 个，其中 8 个需 tmux）
 
@@ -121,7 +130,7 @@ packages/tools/test/tools.test.ts
 
 - 全局 `rill` 从当前目录启动、保留保存模型、两轮中文输入、退出和恢复；`rill --trust-project --allow-all` 同时加载项目指令并进入 Full Access；不创建 `~/.pi` 或项目 `.pi`；
 - Ask for approval 下写文件与 Bash 的拒绝、批准一次和重复调用阻止；四种模式的 `/permissions` 选择框、Esc 取消、切换后页脚与 `/session` 更新；
-- Approve for me 自动放行工作区写入和常规命令，对 `../outside.txt` 重定向和 `rm` 弹框；Full Access 在沙箱中执行；Read Only 不产生文件副作用；
+- Approve for me 自动放行工作区写入和常规命令，对 `../outside.txt` 重定向和 `rm` 弹框；Full Access 直接在宿主机跑 Bash；Read Only 不产生文件副作用；
 - 等待审批时 Ctrl+C 取消回合、SIGTERM 退出 143，恢复会话不继承 Full Access；
 - 后台 worker 在 Full Access 下写入，在 Read Only 下失败且不创建文件；
 - `--permissions` 与旧授权标志互斥、非法模式返回 2，旧标志组合优先级保持。
@@ -160,12 +169,12 @@ packages/tools/test/tools.test.ts
 
 ## 3. 保存任务与后台任务测试
 
-### `packages/cli/test/task.test.ts`（3 个）
+### `packages/cli/test/task.test.ts`（4 个）
 
-启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/520fdbf64183e6a0382ee8b5dcc4b6876e064ea0/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
+启动真实 `./rill task`，通过 [task-fetch.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/555cfe177f4a45a24aa85cf205a6e18335f54c5c/packages/cli/test/task-fetch.ts) 预加载和 [task-provider.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/555cfe177f4a45a24aa85cf205a6e18335f54c5c/packages/cli/test/task-provider.ts) 注入脚本化模型，使用 [runtime-records.ts](https://github.com/carterwayneskhizeine/rill-agent/blob/555cfe177f4a45a24aa85cf205a6e18335f54c5c/packages/cli/test/runtime-records.ts) 读取共享数据库条目：
 
 - 启动器在共享数据库中保存任务准入、worker transcript 和一条验证过的结果收据；
-- 运行时在文件替换后立刻崩溃时，未改动的目标可由恢复确认完成，外部改过的目标保持 `unknown` 且保留外部内容；继续 `resume` 不重放写入也不产生新报告；
+- 运行时在文件替换后立刻崩溃时，未改动的目标可由恢复确认完成，外部改过的目标保持 `unknown` 且保留外部内容（两个分支各一个用例）；继续 `resume` 不重放写入也不产生新报告；
 - 独立客户端可以查看并永久取消一个活动任务。
 
 ### `packages/cli/test/worker.test.ts`（14 个运行项，其中 4 个需 tmux）
@@ -196,9 +205,9 @@ packages/tools/test/tools.test.ts
 
 验证适配 apply 只写入暂存副本且官方前缀不变、重复 apply、行号偏移、兼容的新发布无需版本目录即可应用、上下文冲突/已存在 add/无效规则源拒绝、bundle replacement 必须恰好出现一次，以及仓库规则集的版本无关性和源文件哈希。
 
-### `packages/cli/test/midi-identity.test.ts`（1 个）
+### `packages/cli/test/midi-identity.test.ts`（2 个）
 
-验证 `renderIdentity()` 只替换 Roam 静态平台介绍、保留动态后缀、重复调用幂等，并处理缺失输入。
+验证 `renderIdentity()` 只替换 Roam 静态平台介绍、保留动态后缀、重复调用幂等，并处理缺失输入；以及冷启动的 worker 会刷新 Rill 指令而不重复行为、不丢运行时后缀。
 
 ### `packages/cli/test/midi-managed.test.ts`（5 个）
 
@@ -208,17 +217,45 @@ packages/tools/test/tools.test.ts
 
 用真实的 npm 元数据格式、临时 HOME、合成 profile 数据库和假的 `pi-roam` 可执行文件覆盖独立升级与恢复：同版本独立重装验证；版本切换、profile/Skills/vault key 保留与回滚时的升级后数据归档；Node `engines`、公开导出、内置插件、tarball/安装文件完整性、类型契约、适配规则和已安装插件检查缺失或冲突的拒绝；插件加载失败与启动失败自动恢复并保留失败现场；服务启动权限只允许活动操作；同版本重装与回滚；篡改备份、损坏数据库快照、当前服务不能停止时拒绝回滚、活锁拒绝、遗留事务恢复和未完成升级阻断普通命令；以及原生插件源迁移、兼容检查、备份和回滚，同时确认 Rill CLI 运行时、旧会话和官方 Pi Roam 程序未改变。
 
-真实安装与隔离验收不包含在 `npm test` 中：源码仓库 `docs/evaluation.md` 记录 2026-12-29 在 Contabo 上的安装、strace 跟踪、owner 登录、真实模型会话、身份/主对话和 19 文件发现策略测试；2026-12-30 用一次性 HOME 和真实 npm 1.12.0 完成的步骤 1.6 重装、备份校验、失败恢复、回滚和真实模型验证；环境继承/Tavily/systemd 验收；以及 2026-12-31 的真实 Git/npm/本地目录/多插件源、旧注册表迁移、真实升级/回滚、隔离 systemd unit、合成版本和生产部署。本次文档更新的完整离线套件包含以上 27 个 Midi 测试，全部通过；没有重新运行这些真实安装或付费模型验收。
+### `packages/cli/test/memory.test.ts`（5 个）
+
+进程内记忆存储测试，不启动 Roam：安全助手拒绝 secret、注入与畸形编辑；Markdown 文件存储、中英文搜索和 core prompt 上限；版本、恢复与遗忘真实生效且抵抗复活；schema 迁移保留记录、来源、ID 与删除；记忆目录里的外部编辑在重新打开后成为 owner 变更。
+
+### `packages/cli/test/memory-memfs.test.ts`（6 个）
+
+MemFS v2 迁移、Git 与备份：schema 3 迁移到 MemFS v2 并保留内容、历史、墓碑和旧路径别名；Git 提交、本地 bare remote 推送、失败恢复与凭据卫生；并发写入、rename 链接、Git undo 和被遗忘内容；备份 v2 恢复 remote 配置并保留新墓碑；文件系统与 Git 拒绝符号链接和路径逃逸、不读取根外文件；非快进 remote 冲突保留本地记忆并在 remote 修复后恢复。
+
+### `packages/cli/test/memory-stability.test.ts`（14 个）
+
+Reflection 批次与 draft 持久化的存储层测试：一批更新多个文件并只推进一次游标；evidence 必须有依据、模型不能静默存 secret 或指令；并发 owner 修正赢过 summarizer 快照；租约阻止重复 summarizer、过期 run 恢复、失败保持游标 pending；暂停停止自动学习且取消不能应用输出；被撤销的记忆跨旧会话批次和备份恢复仍保持撤销；备份恢复可重复、保留较新的文件且 core 有界；删除文件会为其来源打墓碑，同一会话 entry 不能复活它；Reflection 只读取本会话未变化的快照；被打断的 Reflection 保留暂存 draft 并在恢复后只提交一次；已完成的 draft 在打断后无需再来一次模型结果就被整合；draft 在 owner 编辑、改写到另一批次或 forget 后被丢弃；draft 保存限制在自己的运行会话内并遵守暂停；大量短对话的空 Reflection 既不增长 core 也不增加 Git commit。
+
+### `packages/cli/test/memory-graph.test.ts`（6 个）
+
+纯模块 `packages/midi/graph.ts` 的图语义与交互数学：`computeGraph` 保持 core、external、Skill、分组与 Markdown 引用语义；`layoutGraph` 分离分组 envelope 并把每个节点放进自己的分组；沉降后节点不重叠且显示的分组盒留在分离的 envelope 内；入场动画从随机位置开始、按 tick 沉降并尊重 `prefers-reduced-motion`；`zoomAt` 让中心、指针和钳位缩放的锚定世界点保持不变；`fitView`、滚轮、平移、双击锚定与捏合保持预期的视图中心或指针。
+
+### `packages/cli/test/memory-roam.test.ts`（14 个，需 Roam 测试服务器）
+
+用合成对话和临时存储跑完整 Roam harness：两个新私有聊天无需设置，后台学习存记忆且新聊天直接使用；owner 显式的 remember/correct/forget 立即生效且 forget 阻止恢复；暂停阻止记忆与其他工具、恢复后总结旧积压；当前记忆编辑重新校验并 withheld 过期的工具结果与回答；模型调用失败留下 pending 批次，重试成功且不重复；共享会话拒绝记忆、阻止其他工具并永不学到另一个人的输入；实时来源校验确认引用属于 owner 的私有聊天；worker 重启期间 Reflection 保持批次并在重启后完成且不重复；被打断的 Reflection 在重启后恢复已保存 draft 且不暂存两次；新的 owner 消息取消进行中的 Reflection 且下一批只包含两个 turn 各一次；记忆管理暴露 Git 历史、rename 和只授权的 Skill 节点；只读 recall 找到未保存的私有输入并排除共享来源；Reflection 读取现有记忆、跨会话更新一条原则并保持 procedures 不执行；迟到的 Reflection 结果让位于 owner 编辑并从新记忆重试。
+
+### `packages/cli/test/main-chat-roam.test.ts`（5 个，需 Roam 测试服务器）
+
+Rill 主对话入口：首次打开创建一个私有 Rill 主对话，重复与并发打开复用它；legacy 选中的私有主对话只被采纳一次并清掉旧偏好；已归档或已共享的旧主对话不被采纳也不复活；rename/archive/delete 让旧主对话退役且下次打开创建替代品；主对话身份在服务器重启后存活并保留 owner 的记忆。
+
+### `packages/cli/test/reflection.test.ts`（4 个）
+
+Reflection 的工具对话契约：暂存惰性 procedures、调用配对正确且需要单独的 commit；恢复已保存 draft 并带走过已用步数、返回暂存内容；保存失败的暂存 edit 不被确认；拒绝恶意历史、路径逃逸、secret、core 删除和重复 procedures。
+
+真实安装与隔离验收不包含在 `npm test` 中：源码仓库 `docs/evaluation.md` 记录 2026-12-29 在 Contabo 上的安装、strace 跟踪、owner 登录、真实模型会话、身份/主对话和 19 文件发现策略测试；2026-12-30 用一次性 HOME 和真实 npm 1.12.0 完成的步骤 1.6 重装、备份校验、失败恢复、回滚和真实模型验证；环境继承/Tavily/systemd 验收；以及 2026-12-31 的真实 Git/npm/本地目录/多插件源、旧注册表迁移、真实升级/回滚、隔离 systemd unit、合成版本和生产部署。本次文档更新的完整离线套件包含以上 82 个 Midi Rill 测试，全部通过；没有重新运行这些真实安装或付费模型验收。
 
 ## 5. 工作区工具测试
 
-### `packages/tools/test/tools.test.ts`（12 个，Bubblewrap 相关部分需环境支持）
+### `packages/tools/test/tools.test.ts`（14 个）
 
-验证 `read` 行号/范围/截断和二进制/非法 UTF-8 拒绝；`write` 创建父目录、非法内容或取消不建目录；`edit` 不相交编辑、BOM/混合换行保留和缺失/重叠/歧义/无变化不动文件；绝对路径、遍历、目录/文件链接和硬链接拒绝；精确命令授权与超时范围；Bubblewrap 只读工作区、无宿主 HOME/密钥、输出和管道占用时的超时/取消；已打开 reader 在原子替换后仍读旧文件；并发修改保留旧内容并清理临时文件；`WriteCallHooks` 的 intent/saved 顺序与失败编辑不触发 saved。
+验证 `read` 行号/范围/截断和二进制/非法 UTF-8 拒绝；`write` 创建父目录、非法内容或取消不建目录；`edit` 不相交编辑、BOM/混合换行保留和缺失/重叠/歧义/无变化不动文件；绝对路径、遍历、目录/文件链接和硬链接拒绝；精确命令授权；Bash 在宿主机从工作区起步、带宿主路径、继承环境且输出有界；输出和管道被后台进程占用时的超时/取消；已打开 reader 在原子替换后仍读旧文件；并发修改保留旧内容并清理临时文件；`WriteCallHooks` 的 intent/saved 顺序与失败编辑不触发 saved。
 
-### `packages/tools/test/permissions.test.ts`（8 个，Bubblewrap 相关测试需环境支持）
+### `packages/tools/test/permissions.test.ts`（8 个）
 
-直接调用 `createPermissionGate()`、`classifyBash()` 和 `createBashTool(..., "workspace")` 验证四种模式及旧授权：Read Only 只读并拒绝写/Bash/MCP 且不询问；Ask for approval 每次询问写、编辑、Bash 和 MCP，分别处理批准/拒绝/取消，无交互客户端时直接拒绝；Approve for me 放行工作区写入及 `node check.mjs`、安全重定向和管道等显式规则，对越界路径、`rm`、网络工具、破坏性程序和 MCP 问询；Full Access 放行工作区操作和 MCP；旧授权无需确认；Bash 检查拒绝展开、绝对/家目录路径、命令替换、后台运行、危险程序和安装/推送；Bubblewrap 工作区沙箱允许写工作区内文件并隐藏宿主 home/`~/.rill`，写出 `../outside` 不能改变宿主文件。
+直接调用 `createPermissionGate()`、`classifyBash()` 和 `createBashTool(root, commands)` 验证四种模式及旧授权：Read Only 只读并拒绝写/Bash/MCP 且不询问；Ask for approval 每次询问写、编辑、Bash 和 MCP，分别处理批准/拒绝/取消，无交互客户端时直接拒绝；Approve for me 放行工作区写入及 `node check.mjs`、安全重定向和管道等显式规则，对越界路径、`rm`、网络工具、破坏性程序和 MCP 问询；Full Access 放行工作区操作和外部 MCP；旧授权无需确认；Bash 检查拒绝展开、绝对/家目录路径、命令替换、后台运行、危险程序和安装/推送；权限模式授予的 Bash 直接在宿主机执行、可见宿主文件系统。
 
 ## 6. 不运行的实时测试与边界
 
@@ -237,8 +274,8 @@ packages/tools/test/tools.test.ts
 思考题：
 
 1. 为什么后台 worker 测试要直接检查捕获的 provider 请求和 SQLite 条目，而不只检查聊天屏幕上的最终文字？
-2. 共享运行时 regression 在 `f4d3fa2` 有 22 个失败，其中哪些属于“行为变了但旧断言没变”，哪些属于真实的预算/截断/事件顺序缺陷？对照源码 `docs/evaluation.md` 的表格分类。
-3. 一个测试需要 tmux 或 Bubblewrap 却被跳过时，它能证明哪些代码路径正确、不能证明哪些？
+2. 共享运行时 regression 当时在 `7acaca6` 有 22 个失败，其中哪些属于“行为变了但旧断言没变”，哪些属于真实的预算/截断/事件顺序缺陷？对照源码 `docs/evaluation.md` 的表格分类。
+3. 一个测试需要 tmux 或 `strace` 却被跳过时，它能证明哪些代码路径正确、不能证明哪些？
 4. 运行 `npm test` 时如果出现端口、socket 或残留运行时问题，应该先检查哪个锁文件、哪个临时 HOME，而不是直接删除真实 `~/.rill`？
 
 继续阅读：[权限模式与审批](../walkthrough/permissions.md)、[保存的任务与崩溃恢复](../walkthrough/saved-tasks.md)、[后台任务、工作线与委派](../walkthrough/background-tasks.md)、[会话保存与恢复](../walkthrough/saved-sessions.md)、[上下文预算与压缩](../walkthrough/context-compaction.md) 和 [Phase 3 第三步日志](../journal/phase-3-step-3.md)。

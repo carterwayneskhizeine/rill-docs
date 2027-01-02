@@ -7,7 +7,7 @@ title: 本地 MCP 工具
 `rill model`、`rill chat` 和保存任务通过一个显式配置的本地 stdio MCP 服务器调用外部工具。Rill 不自动发现服务器，也不从保存对话恢复授权：启动或本次 attempt 传入 `--mcp-config FILE` 才会启动一个进程，配置中的 `allowedTools` 精确列出允许暴露给模型的服务器工具名。本页从配置校验、协议连接、工具适配读到回合结束、未知结果和测试；Skills 与项目指令见[项目指令与 Skills](./project-instructions-and-skills.md)，后台 worker 的 MCP 继承和等待见[后台任务、工作线与委派](./background-tasks.md)。
 
 :::warning 信任边界
-MCP 服务器以当前用户账号运行，**位于工作区文件工具和 Bubblewrap Bash 沙箱之外**。即使状态栏显示 `Read-only` 或 Full Access，服务器程序仍能按自己的权限读写文件或访问网络；模式只控制 Rill 是否派发调用，不沙箱化 MCP 进程。只配置你检查过的程序、参数和环境值，不要把密钥或私人数据放进工具描述、参数或结果，因为它们会发给所选模型，并作为工具调用/结果保存进对话数据库。配置文件和授权不保存为下次可用的权限。
+MCP 服务器以当前用户账号运行，**位于工作区文件工具之外**。即使状态栏显示 `Read-only` 或 Full Access，服务器程序仍能按自己的权限读写文件或访问网络；模式只控制 Rill 是否派发调用，不对 MCP 进程做任何隔离。只配置你检查过的程序、参数和环境值，不要把密钥或私人数据放进工具描述、参数或结果，因为它们会发给所选模型，并作为工具调用/结果保存进对话数据库。配置文件和授权不保存为下次可用的权限。
 :::
 
 ## 1. 为什么用 Pi 的 MCP 客户端
@@ -106,7 +106,7 @@ Rill 不会展开环境变量、复制供应商 API 密钥、安装包或拼接 
 - **保存与恢复**：MCP 的**配置和授权**不写进保存对话；服务器工具声明、调用参数和结果像其他工具一样作为消息保存，可能含敏感数据。恢复对话时如果本次启动或 attempt 不重新传 `--mcp-config`，下一回合工具表没有 MCP 工具，模型请求历史中的 MCP 调用会被当前工具表阻断。保存任务在 `ToolJournal` 中记录 MCP 调用的开始、`[name, args]` 的 SHA-256 指纹和结束状态；没有结果的调用或重启时仍为 `started` 的调用直接记为 `unknown`，跨 attempt 拒绝相同成功指纹，恢复规则见[保存的任务与崩溃恢复](./saved-tasks.md)。
 - **后台 worker**：`delegate` 只把当前回合实际连接并授权过的 MCP 工具名（`status.tools.map(tool => tool.original)`）交给 worker，并沿用同一份配置和派发时的权限模式；Read Only worker 拒绝调用，Ask for approval / Approve for me worker 因没有交互客户端而拒绝需要审批的调用，Full Access worker 才能在白名单内派发。worker 的 `allowedTools` 因此不会比源回合宽。worker 过去 attempt 有 MCP 调用时，新 `resume` 必须再次提供 `--mcp-config`，否则任务进入 `waiting` 并休眠；测试验证 MCP 服务器写入了效果但丢失回复后，重启运行时仍只有一条效果、一条未知报告，且不会重放调用。
 
-聊天中，启动时 `mcpStatus` 先显示 `idle`；连接后 `/mcp` 显示服务器、状态、是否为沙箱外的可信程序以及 `original → alias` 映射（连接前只显示启动时允许但未验证的名字）。页脚存在 MCP 时把 `MCP` 放入权限标签；`/session` 显示完整的 `MCP: server · state · N tools`。每个 `send()` 都携带 `mcp` 配置给运行时，因此每个回合重新启动一个服务器进程；`/new` 或 `/resume` 不会沿用之前回合的工具授权或连接。回合结束报告显示 `closed`，连接中断显示 `failed`。tmux 测试覆盖了页脚和 `/session`、取消等待中的 `wait` 调用得到 `Outcome unknown`、之后新回合重新连接，以及 `/new` 后进程退出。
+聊天中，启动时 `mcpStatus` 先显示 `idle`；连接后 `/mcp` 显示服务器、状态、是否为工作区工具之外的可信程序以及 `original → alias` 映射（连接前只显示启动时允许但未验证的名字）。页脚存在 MCP 时把 `MCP` 放入权限标签；`/session` 显示完整的 `MCP: server · state · N tools`。每个 `send()` 都携带 `mcp` 配置给运行时，因此每个回合重新启动一个服务器进程；`/new` 或 `/resume` 不会沿用之前回合的工具授权或连接。回合结束报告显示 `closed`，连接中断显示 `failed`。tmux 测试覆盖了页脚和 `/session`、取消等待中的 `wait` 调用得到 `Outcome unknown`、之后新回合重新连接，以及 `/new` 后进程退出。
 
 ## 6. 配置与命令
 

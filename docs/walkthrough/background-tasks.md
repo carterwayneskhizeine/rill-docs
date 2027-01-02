@@ -80,7 +80,7 @@ sequenceDiagram
 worker 准入后在运行时 `launches` 内存表中持有自己的 grant，由 `Continue` 信号唤醒，通过共享 `conversation.run()` 执行：
 
 - **独立历史与提示词**：worker transcript 从空开始，只收到任务目标、旧 attempt 摘要和前台/worker 说明组成的提示词，不继承源对话历史；系统提示词仍按当前工作区和 `--trust-project` 重新构造，Skills 按当前作用域发现。它没有 `delegate` 和下一节介绍的 `task_status`。
-- **工具权限与模式继承**：工具表由本次授权决定；旧授权路径中有 `--workspace` 才有 `read`，有 `--allow-write` 才有 `write`/`edit`，有 `--allow-bash` 才有 `bash`，MCP 只有本轮提供配置且存在已授权服务器工具时才出现。模式路径把派发时的 `permissionMode` 复制给 worker，且 worker 不能提高它：Full Access 在相同工作区沙箱内读写；Approve for me 只有显式规则自动放行，其他需要交互审批的操作因没有客户端失败；Ask for approval 下写/编辑/Bash/MCP 被拒绝；Read Only 只提供只读工具。源测试确认两个同回合子任务可以分别得到写入工具和只读工具，且都没有 `delegate`。
+- **工具权限与模式继承**：工具表由本次授权决定；旧授权路径中有 `--workspace` 才有 `read`，有 `--allow-write` 才有 `write`/`edit`，有 `--allow-bash` 才有 `bash`，MCP 只有本轮提供配置且存在已授权服务器工具时才出现。模式路径把派发时的 `permissionMode` 复制给 worker，且 worker 不能提高它：Full Access 在同一工作区内读写、Bash 在宿主机执行；Approve for me 只有显式规则自动放行，其他需要交互审批的操作因没有客户端失败；Ask for approval 下写/编辑/Bash/MCP 被拒绝；Read Only 只提供只读工具。源测试确认两个同回合子任务可以分别得到写入工具和只读工具，且都没有 `delegate`。
 - **只读限制持久生效**：`readOnly: true` 保存在任务输入中。之后每次 `startTask()` 对 worker 都强制 `write: false`、`commands: []`、`mcp: undefined` 和 `permissionMode: "read-only"`，即使 `resume` 时调用者再次提供 `--allow-write`、`--allow-bash`、`--mcp-config` 或更宽的聊天模式，read-only worker 也不会获得写、shell、MCP 或更宽的权限。测试在运行时崩溃后用 `--allow-write` 恢复计划型 worker，请求工具中仍没有 `write`。从命令行强制只读时，更直接的方式是根本不给这些授权；`readOnly` 是模型侧为单个委派任务声明并持久化的限制。
 - **模型与预算**：模型选择保存在 `EvidenceDoc.worker`，`resume` 默认沿用；命令行 `--model` 覆盖模型，只有模型相同才保留旧推理档位。worker 的 `maxCalls` 默认 24；源进程显式设置 `RILL_MAX_CALLS` 时沿用该值。
 - **密钥与 MCP 重新授权**：API 密钥和 MCP 配置不写数据库。缺少密钥，或此前 attempt 记录过 MCP 调用而后台启动没有新配置时，worker 提交 `waiting` 原因并休眠，任务状态为 `waiting`；新的 `resume` 提供能力后才继续。
@@ -185,7 +185,7 @@ view.state === report.outcome
 
 - 原有 8 个：委派后继续回答、独立工具/历史/结果路由、客户端退出仍交付；主请求取消与只取消 worker 的隔离；`dispatch` 退出后运行、重复 request ID、运行时崩溃后的验证与未知目标；委派继承限制；后台 MCP 丢回复跨重启；无密钥 worker 等待显式恢复；聊天运行计数、`/tasks` 详情、重开显示保存报告和等待 worker 恢复/取消。
 - 一个回合调用两次 `delegate`：同一 workline 下创建两个不同 ID、不同 request ID、不同 worker conversation 但相同 `durable.owner` 的子任务；写入者拥有 `write`、计划者没有，二者都没有 `delegate`；主对话仍回答；`rill task wait --workline Project` 在两个 worker 停止后返回 `complete`/`unverified`；运行时重启后通过模型 `task_status` 读取摘要、取消计划任务后下一请求不再包含旧回答，且历史投影省略旧状态快照。
-- 权限模式测试（`packages/cli/test/permissions.test.ts`）：在 Full Access 中委派的 worker 在工作区沙箱内成功写文件；在 Read Only 中委派的 worker 失败且不创建文件。
+- 权限模式测试（`packages/cli/test/permissions.test.ts`）：在 Full Access 中委派的 worker 成功写入工作区文件；在 Read Only 中委派的 worker 失败且不创建文件。
 - 并发与队列：四个 held 任务只有两个 `running`、两个 `queued`，只发出两个 provider 请求；重复 request ID 返回同一任务；取消 queued 任务阻止其请求，取消一个活动任务释放槽位让排队者开始。
 - 运行时在两个 worker 同时活动时崩溃：写入者恢复无需新模型请求即完成；带有 `--allow-write` 恢复计划者时仍保持只读。
 - tmux：聊天显示 `2 tasks running`、`/tasks group Project` 过滤两条运行中任务，退出重开后通过通知看到两条报告，再重开不重复显示通知但 `/tasks group Project` 仍可列出 `complete`/`unverified`。

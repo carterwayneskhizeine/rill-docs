@@ -150,7 +150,7 @@ sequenceDiagram
 1. 调用 `markUnfinishedCalls()`：任何仍为 `started` 的 Bash 或 MCP 调用都记为 `unknown`。
 2. 如果任务没有工作区，也没有文件效果或检查，返回 `false`；如果存在检查或效果却拿不到工作区句柄，抛出 `File verification requires the workspace.`。
 3. 当调用方给出 `clean = true`（恢复旧 attempt 且本次有写入授权），对每个 phase 为 `intent` 的效果，在目标同目录尝试打开记录的临时文件；如果它仍是普通单链接文件且内容哈希等于预期内容，就删除它。这回到记录描述的“写入前”状态，临时文件本身只包含预期内容；失败则忽略。没有写入授权时不做清理。
-4. 如果保存了 `--check` 命令，通过 `createBashTool(root, [command])` 在只读 Bubblewrap 沙箱中运行，超时 30 秒；只记录退出码和是否为零。命令必须可安全重复；命令失败或异常时不一定记录为 `passed`。
+4. 如果保存了 `--check` 命令，通过 `createBashTool(root, [command])` 以精确命令授权在宿主机上运行（从工作区目录起步），超时 30 秒；只记录退出码和是否为零。命令必须可安全重复；命令失败或异常时不一定记录为 `passed`。
 5. **在检查命令之后**才读取文件：对每个变化的路径和每个 `--expect` 路径，各用固定工作区句柄观察一次，同时用于效果比较、期望内容比较和后续判断。读取期间若外部程序再修改文件，结论只描述读到的字节。
 6. [`compare()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/task-evidence.ts#L98-L117) 有三条规则：当前内容等于预期哈希 → `applied`；当前不等于 `"unreadable"`，等于旧哈希或两边都为 `null`，且 phase 不是 `saved`、outcome 也不是 `applied` → `not-applied`；其余 → `unknown`。当前不可读时 `observed` 记为 `null`，不能把两个 `"unreadable"` 当成相等；旧内容不可读但当前等于预期内容仍可判为 `applied`。`--expect` 比较当前文件哈希与保存的期望内容。
 7. [`doubts()`](https://github.com/carterwayneskhizeine/rill-agent/blob/b67370d25725dce76c585180d86fcb83f6812efe/packages/agent/src/task-evidence.ts#L210-L217) 收集未被接受的 `unknown` 效果和调用，作为 `remaining` 的文本。
